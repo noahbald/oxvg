@@ -1196,6 +1196,9 @@ export type Indent = /** Do not add indentation or newlines */
  */
 export declare function optimise(svg: string, config?: Jobs | undefined | null, options?: SerializeOptions | undefined | null): string
 
+/** @see {optimise} */
+export declare function optimize(svg: string, config?: Jobs | undefined | null, options?: SerializeOptions | undefined | null): string
+
 /** Options that control how the output SVG document is serialized. */
 export interface SerializeOptions {
   /** Use single quote marks instead of double quote. */

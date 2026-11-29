@@ -1,7 +1,7 @@
 const { test, describe } = require("node:test");
 const assert = require("node:assert");
 
-const { optimise, convertSvgoConfig, extend, Actor } = require("./index.js");
+const { optimise, optimize, convertSvgoConfig, extend, Actor } = require("./index.js");
 
 // Force stable keys for snapshot objects
 const snapshotSerialize = (data) =>
@@ -106,6 +106,16 @@ describe("optimise", async () => {
       result,
       `<svg\n  xmlns='http://www.w3.org/2000/svg'>\n  <g>\n    <rect\n      style='color: red'\n      width='10'\n      height='10'>\n    </rect>\n    <text>  hello  </text>\n  </g>\n</svg>\n`,
     );
+
+    const optimizeResult = optimize(svg, extend("None"), {
+      indent: 2,
+      attributesIndent: 2,
+      useSingleQuote: true,
+      enableSelfClosing: false,
+      trimWhitespace: "Never",
+      minify: false,
+    });
+    assert.equal(optimizeResult, result);
 
     const minified = optimise(svg, extend("None"), { minify: true });
     assert.equal(
