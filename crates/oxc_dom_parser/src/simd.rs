@@ -125,16 +125,21 @@ pub fn find_html_whitespace_or_close<const SIMD: bool>(haystack: &[u8]) -> Optio
     find::<SIMD, _>(haystack, HTML_WHITESPACE_OR_CLOSE)
 }
 
+/// A tag name starts with an ASCII letter. (An attribute name may start with any byte.)
 pub fn is_html_name_start(haystack: &[u8]) -> bool {
     haystack.first().is_some_and(u8::is_ascii_alphabetic)
 }
 
-const HTML_NAME_RANGES: [RangeInclusive<u8>; 3] = [b'0'..=b'9', b'a'..=b'z', b'A'..=b'Z'];
+/// As in the HTML tokenizer a tag name runs to whitespace, `/` or `>`: `=`, `<` and quotes are part of it.
+const HTML_TAG_NAME_END: [u8; 7] = [b'\t', b'\n', b' ', b'\r', b'\x0C', b'>', b'/'];
 pub fn find_html_tag_name_end<const SIMD: bool>(haystack: &[u8]) -> Option<usize> {
-    find_mixed_ne::<SIMD, _, _>(haystack, [b'-', b'_', b'='], HTML_NAME_RANGES)
+    find::<SIMD, _>(haystack, HTML_TAG_NAME_END)
 }
+/// An attribute name runs to whitespace, `/`, `>` or `=`: quotes and `<` are part of it (as errors).
+/// Its first byte is always part of it, so callers pass the haystack past that byte.
+const HTML_ATTR_NAME_END: [u8; 8] = [b'\t', b'\n', b' ', b'\r', b'\x0C', b'>', b'/', b'='];
 pub fn find_html_attr_name_end<const SIMD: bool>(haystack: &[u8]) -> Option<usize> {
-    find_mixed_ne::<SIMD, _, _>(haystack, [b'-', b'_'], HTML_NAME_RANGES)
+    find::<SIMD, _>(haystack, HTML_ATTR_NAME_END)
 }
 
 const XML_WHITESPACE: [u8; 4] = [b'\t', b'\n', b' ', b'\r'];

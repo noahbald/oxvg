@@ -4,10 +4,11 @@ use crate::{
     Error, ErrorKind, MimeType, Parser, Span,
     ast::{
         Attribute, AttributeValue, CData, Comment, Document, Element, Name, Node,
-        ProcessingInstruction, Text, TextSpan,
+        ProcessingInstruction, QualifiedName, Text, TextSpan,
     },
     entity::Entities,
     error::{ParseResult, SourceError},
+    namespace,
     options::AllowDTD,
     parser::{ParserState, push_node, text_before_suffix},
     scanner::{
@@ -41,12 +42,16 @@ pub fn parse<'a>(parser: Parser<'a>) -> ParseResult<Document<'a>> {
         doctype: None,
         children: Vec::new_in(&parser.allocator),
         content_type: parser.mime_type,
+        errors: vec![],
     };
 
     let mut has_root = false;
     let mut has_doctype = false;
     let mut remaining_nodes_allowed = parser.options.max_nodes;
     let mut stack: std::vec::Vec<Element<'a>> = vec![];
+    let mut scope = namespace::Scope::default();
+    // One mark per open element, restored when it closes.
+    let mut scope_marks: std::vec::Vec<namespace::ScopeMark> = vec![];
     let mut entities = Entities::default();
     let mut state = ParserState::Content;
     let mut node_start = 0;
@@ -98,7 +103,10 @@ pub fn parse<'a>(parser: Parser<'a>) -> ParseResult<Document<'a>> {
             (TokenKind::TagName, ParserState::OpenTag) => {
                 // EXPECT: `OpenTag` should push to stack
                 let element = stack.last_mut().unwrap();
-                element.name = Name::new(span, tokeniser.current_str());
+                element.name = QualifiedName::new::<false>(span, tokeniser.current_str(), None);
+                if !element.name.is_valid() {
+                    return Err(Error::new(ErrorKind::InvalidQualifiedName, span));
+                }
             }
             (TokenKind::AttrName, ParserState::OpenTag) => {
                 if previous.span.end == span.start {
@@ -114,7 +122,10 @@ pub fn parse<'a>(parser: Parser<'a>) -> ParseResult<Document<'a>> {
                     return Err(Error::new(ErrorKind::DisallowedDuplicateAttributes, span));
                 }
                 attribute.span.start = span.start;
-                attribute.name = Name::new(span, name);
+                attribute.name = QualifiedName::new::<false>(span, name, None);
+                if !attribute.name.is_valid() {
+                    return Err(Error::new(ErrorKind::InvalidQualifiedName, span));
+                }
                 state = ParserState::Attribute;
             }
             (TokenKind::ValueSingleQuote | TokenKind::ValueDoubleQuote, ParserState::Attribute) => {
@@ -134,11 +145,34 @@ pub fn parse<'a>(parser: Parser<'a>) -> ParseResult<Document<'a>> {
                 element.attributes.push(attribute);
                 state = ParserState::OpenTag;
             }
-            (TokenKind::TagEnd, ParserState::OpenTag) => state = ParserState::Content,
+            // The open tag is complete, so every `xmlns` is known: resolve names now.
+            (TokenKind::TagEnd | TokenKind::TagSelfEnd, ParserState::OpenTag) => {
+                let mark = scope.mark();
+                // EXPECT: `OpenTag` should push to stack
+                namespace::resolve(stack.last_mut().unwrap(), &mut scope)?;
+                if token.kind == TokenKind::TagSelfEnd {
+                    scope.restore(mark);
+                    let mut element = stack.pop().unwrap();
+                    element.span.end = span.end;
+                    element.self_closing = true;
+                    let node = Node::Element(Box::new_in(element, allocator));
+                    push_node(
+                        &mut stack,
+                        &mut document,
+                        &mut remaining_nodes_allowed,
+                        node,
+                    )
+                    .map_err(|(err, span)| Error::new(ErrorKind::SourceError(err), span))?;
+                } else {
+                    scope_marks.push(mark);
+                }
+                state = ParserState::Content;
+            }
             (TokenKind::TagCloseStart, ParserState::Content) => {
                 if stack.is_empty() {
                     return Err(Error::new(ErrorKind::UnexpectedCloseTag, span));
                 }
+                node_start = span.start;
                 state = ParserState::CloseTag;
             }
             (TokenKind::TagName, ParserState::CloseTag) => {
@@ -153,12 +187,13 @@ pub fn parse<'a>(parser: Parser<'a>) -> ParseResult<Document<'a>> {
                 // `</a foo="bar"` or `</a />`
                 return Err(Error::new(ErrorKind::UnexpectedCloseTag, span));
             }
-            (TokenKind::TagEnd, ParserState::CloseTag)
-            | (TokenKind::TagSelfEnd, ParserState::OpenTag) => {
+            (TokenKind::TagEnd, ParserState::CloseTag) => {
                 // EXPECT: `CloseTag` should have checked is_empty
-                // EXPECT: `OpenTag` should push to stack
                 let mut element = stack.pop().unwrap();
+                // EXPECT: every open element pushed a mark in the open-tag arm
+                scope.restore(scope_marks.pop().unwrap());
                 element.span.end = span.end;
+                element.span_end = Some(Span::new(node_start, span.end));
                 let node = Node::Element(Box::new_in(element, allocator));
                 push_node(
                     &mut stack,
@@ -229,7 +264,7 @@ pub fn parse<'a>(parser: Parser<'a>) -> ParseResult<Document<'a>> {
                 .map_err(|(err, span)| Error::new(ErrorKind::SourceError(err), span))?;
                 state = ParserState::Content;
             }
-            (TokenKind::ValueUnquoted | TokenKind::TextHTMLFallback, _) => {
+            (TokenKind::ValueUnquoted | TokenKind::InvalidData, _) => {
                 return Err(Error::new(ErrorKind::UnrecognisedData, span));
             }
             (TokenKind::DoctypeStart, ParserState::Content) => {
@@ -289,7 +324,7 @@ mod test {
         ast::{
             Attribute, AttributeValue, CData, Comment, EntityValue, EscapedStr,
             ExternalEntityDeclaration, ExternalId, Name, NotationDataDeclaration,
-            ProcessingInstruction, Text, TextSpan, UnparsedDTDItem,
+            ProcessingInstruction, QualifiedName, Text, TextSpan, UnparsedDTDItem,
         },
         options::ParseOptions,
     };
@@ -339,7 +374,8 @@ mod test {
             *children.next().unwrap().to_comment().unwrap(),
             Comment {
                 span: Span::new(39, 55),
-                value: TextSpan::new(Span::new(43, 52), " comment ")
+                value: TextSpan::new(Span::new(43, 52), " comment "),
+                is_bogus_html: false,
             }
         );
         assert_eq!(
@@ -351,10 +387,7 @@ mod test {
         assert_eq!(element.span, Span::new(56, 128));
         assert_eq!(
             element.name,
-            Name {
-                span: Span::new(57, 64),
-                value: Str::new_const("element")
-            }
+            QualifiedName::new::<false>(Span::new(57, 64), "element", None)
         );
         assert_eq!(element.attributes.len(), 0);
         let mut element_children = element.unbox().children.into_iter();
@@ -367,10 +400,7 @@ mod test {
         assert_eq!(child.span, Span::new(68, 95));
         assert_eq!(
             child.name,
-            Name {
-                span: Span::new(69, 74),
-                value: Str::new_const("child")
-            }
+            QualifiedName::new::<false>(Span::new(69, 74), "child", None)
         );
         assert_eq!(child.children.len(), 0);
         let mut child_attributes = child.unbox().attributes.into_iter();
@@ -378,10 +408,7 @@ mod test {
             child_attributes.next().unwrap(),
             Attribute {
                 span: Span::new(75, 92),
-                name: Name {
-                    span: Span::new(75, 84),
-                    value: Str::new_const("attribute"),
-                },
+                name: QualifiedName::new::<false>(Span::new(75, 84), "attribute", None),
                 value: AttributeValue {
                     span: Span::new(85, 92),
                     value: EscapedStr::new("value", "value")
@@ -592,14 +619,128 @@ mod test {
         assert_eq!(element.span, Span::new(362, 370));
         assert_eq!(
             element.name,
-            Name {
-                span: Span::new(363, 367),
-                value: Str::new_const("root")
-            }
+            QualifiedName::new::<false>(Span::new(363, 367), "root", None)
         );
         assert_eq!(element.attributes.len(), 0);
         assert_eq!(element.children.len(), 0);
 
         assert!(children.next().is_none());
+    }
+
+    #[test]
+    fn xml_namespaces_resolved() {
+        let allocator = Allocator::new();
+        let document = Parser::parse_from_string(
+            &allocator,
+            r#"<a xmlns="u1" xmlns:p="u2" p:x="1" y="2"><p:b xmlns=""><c/></p:b></a>"#,
+            MimeType::ApplicationXML,
+        )
+        .unwrap();
+
+        let a = document
+            .children
+            .into_iter()
+            .next()
+            .unwrap()
+            .to_element()
+            .unwrap();
+        assert_eq!(
+            (a.name.prefix(), a.name.local(), a.name.uri.as_deref()),
+            (None, "a", Some("u1"))
+        );
+        let uris: std::vec::Vec<_> = a.attributes.iter().map(|x| x.name.uri.as_deref()).collect();
+        // xmlns, xmlns:p, p:x, y
+        assert_eq!(
+            uris,
+            [
+                Some(crate::XMLNS_NAMESPACE),
+                Some(crate::XMLNS_NAMESPACE),
+                Some("u2"),
+                None
+            ]
+        );
+        assert_eq!(a.namespace_declarations().count(), 2);
+
+        let b = a
+            .unbox()
+            .children
+            .into_iter()
+            .next()
+            .unwrap()
+            .to_element()
+            .unwrap();
+        assert_eq!(
+            (b.name.prefix(), b.name.local(), b.name.uri.as_deref()),
+            (Some("p"), "b", Some("u2"))
+        );
+        // `xmlns=""` undeclares the default namespace for `c`.
+        let c = b
+            .unbox()
+            .children
+            .into_iter()
+            .next()
+            .unwrap()
+            .to_element()
+            .unwrap();
+        assert_eq!(c.name.uri.as_deref(), None);
+        assert!(c.self_closing);
+        assert_eq!(c.span_end, None);
+    }
+
+    #[test]
+    fn xml_end_tag_span() {
+        let allocator = Allocator::new();
+        let document =
+            Parser::parse_from_string(&allocator, "<a><b></b ></a>", MimeType::ApplicationXML)
+                .unwrap();
+        let a = document
+            .children
+            .into_iter()
+            .next()
+            .unwrap()
+            .to_element()
+            .unwrap();
+        assert_eq!(a.span_end, Some(Span::new(11, 15)));
+        let b = a
+            .unbox()
+            .children
+            .into_iter()
+            .next()
+            .unwrap()
+            .to_element()
+            .unwrap();
+        assert_eq!(b.span_end, Some(Span::new(6, 11)));
+        assert!(!b.self_closing);
+    }
+
+    #[test]
+    fn xml_namespaces_scope_ends_with_element() {
+        let allocator = Allocator::new();
+        let error = Parser::parse_from_string(
+            &allocator,
+            r#"<a><b xmlns:p="u"/><p:c/></a>"#,
+            MimeType::ApplicationXML,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::UnboundNamespacePrefix);
+    }
+
+    #[test]
+    fn xml_namespaces_errors() {
+        for (source, kind) in [
+            ("<p:a/>", ErrorKind::UnboundNamespacePrefix),
+            ("<a:b:c/>", ErrorKind::InvalidQualifiedName),
+            ("<a xmlns:xml='u'/>", ErrorKind::ReservedNamespace),
+            ("<a xmlns:p=''/>", ErrorKind::EmptyNamespaceDeclaration),
+            (
+                r#"<a xmlns:p="u" xmlns:q="u" p:x="1" q:x="2"/>"#,
+                ErrorKind::DisallowedDuplicateAttributes,
+            ),
+        ] {
+            let allocator = Allocator::new();
+            let error = Parser::parse_from_string(&allocator, source, MimeType::ApplicationXML)
+                .unwrap_err();
+            assert_eq!(error.kind, kind, "{source}");
+        }
     }
 }

@@ -1,13 +1,14 @@
 use oxc_allocator::Allocator;
 use oxc_str::Str;
 
+#[cfg(feature = "html")]
+use crate::{Error, ErrorKind};
 use crate::{
-    Error, ErrorKind, MimeType, Span,
+    MimeType, Span,
     ast::{Document, Element, Node, TextSpan},
     error::{ParseResult, SourceError},
     options::ParseOptions,
-    scanner::{TokenTrait as _, Tokeniser, TokeniserTrait as _, XML},
-    span::SPAN,
+    scanner::{MimeCategory, TokenTrait as _, Tokeniser, TokeniserTrait as _},
 };
 
 /// Parser for HTML and XML.
@@ -36,6 +37,7 @@ pub(crate) enum ParserState {
     ProcessingInstruction,
     Comment,
     CData,
+    Doctype,
 }
 
 impl<'a> Parser<'a> {
@@ -59,14 +61,22 @@ impl<'a> Parser<'a> {
     ///
     /// Returns a result with a document or irrecoverable error.
     ///
-    /// Most errors are self-recovered when parsing HTML. Consider using `Parser::parse_from_html_string`
-    /// for a reduced error-set.
+    /// # XML
+    ///
+    /// As XML, the parser is strict and will fail on the first non-well-formed data.
+    ///
+    /// # HTML
+    ///
+    /// As HTML (`text/html`), the parser can only ever fail with a `SourceError`.
+    ///
+    /// Erroneous data is retained to be handled by the caller. To get a list of
+    /// errors, call the `parse_html_*` methods directly.
     pub fn parse(self) -> ParseResult<Document<'a>> {
         match self.mime_type {
             #[cfg(feature = "html")]
             MimeType::TextHTML => crate::parser_html::parse(self)
-                .map_err(ErrorKind::SourceError)
-                .map_err(|kind| Error { kind, span: SPAN }),
+                .map(|(d, _)| d)
+                .map_err(|err| Error::new(ErrorKind::SourceError(err), Span::splat(0))),
             _ => crate::parser_xml::parse(self),
         }
     }
@@ -97,7 +107,7 @@ impl<'a> Parser<'a> {
     pub fn parse_html_from_string(
         allocator: &'a Allocator,
         source: &'a str,
-    ) -> Result<Document<'a>, SourceError> {
+    ) -> Result<(Document<'a>, Vec<Error>), SourceError> {
         crate::parser_html::parse(Self::new(allocator, source, MimeType::TextHTML))
     }
 
@@ -107,7 +117,7 @@ impl<'a> Parser<'a> {
         allocator: &'a Allocator,
         source: &'a str,
         options: ParseOptions,
-    ) -> Result<Document<'a>, SourceError> {
+    ) -> Result<(Document<'a>, Vec<Error>), SourceError> {
         crate::parser_html::parse(
             Self::new(allocator, source, MimeType::TextHTML).with_options(options),
         )
@@ -131,7 +141,10 @@ pub(crate) fn push_node<'a>(
     }
     Ok(())
 }
-pub(crate) fn text_before_suffix<'a>(tokeniser: &Tokeniser<'a, XML>, suffix: &str) -> TextSpan<'a> {
+pub(crate) fn text_before_suffix<'a, M: MimeCategory>(
+    tokeniser: &Tokeniser<'a, M>,
+    suffix: &str,
+) -> TextSpan<'a> {
     let span = tokeniser.current_token().span();
     let str = tokeniser.current_str().as_str();
     debug_assert!(str.ends_with(suffix));

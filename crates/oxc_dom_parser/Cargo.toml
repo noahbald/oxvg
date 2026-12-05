@@ -19,6 +19,7 @@ doctest = true
 [dependencies]
 oxc_allocator = ">=0.137.0"
 oxc_str = ">=0.137.0"
+web_atoms = { workspace = true, optional = true }
 wide = {version = "1.7.1", optional = true}
 
 [dev-dependencies]
@@ -28,7 +29,7 @@ roxmltree = { workspace = true }
 [features]
 default = ["simd", "html"]
 # enables html parsing
-html = ["svg"]
+html = ["svg", "dep:web_atoms"]
 svg = []
 # enables interfaces, such as `HTMLElement`, `SVGElement`, and sub-types
 interface = []

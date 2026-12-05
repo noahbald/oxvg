@@ -5,6 +5,7 @@ use crate::simd::{Op, fallback};
 type U8x = wide::u8x16;
 const U8_X: usize = 16;
 
+// TODO: Can we use a `wide` traits for these instead of `U8x`
 pub struct Eq;
 pub struct Ne;
 impl Op<U8x> for Eq {

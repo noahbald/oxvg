@@ -24,7 +24,6 @@ pub(crate) struct ScopeMark {
 }
 
 impl<'a> Scope<'a> {
-    #[inline]
     pub fn mark(&self) -> ScopeMark {
         ScopeMark {
             len: self.bindings.len() as u32,
@@ -32,21 +31,18 @@ impl<'a> Scope<'a> {
         }
     }
 
-    #[inline]
     pub fn restore(&mut self, mark: ScopeMark) {
         self.bindings.truncate(mark.len as usize);
         self.default = mark.default;
     }
 
-    #[inline]
-    fn default_uri(&self) -> &'a str {
+    fn default_uri(&self) -> Option<&'a str> {
         match self.default {
-            0 => "",
-            i => self.bindings[i as usize - 1].1,
+            0 => None,
+            i => Some(self.bindings[i as usize - 1].1).filter(|uri| !uri.is_empty()),
         }
     }
 
-    #[inline]
     fn lookup(&self, prefix: &str) -> Option<&'a str> {
         if prefix == "xml" {
             return Some(XML_NAMESPACE);
@@ -77,6 +73,9 @@ pub(crate) fn resolve<'a>(element: &mut Element<'a>, scope: &mut Scope<'a>) -> P
         };
         let span = attr.name.span;
         let uri = attr.value.value.as_str();
+        if !attr.has_value() {
+            continue;
+        }
 
         if prefix == "xmlns" {
             return Err(Error::new(ErrorKind::ReservedNamespace, span));
@@ -99,21 +98,23 @@ pub(crate) fn resolve<'a>(element: &mut Element<'a>, scope: &mut Scope<'a>) -> P
                 scope.default = scope.bindings.len() as u32;
             }
         }
-        attr.name.uri = Str::from(XMLNS_NAMESPACE);
+        attr.name.uri = Some(Str::from(XMLNS_NAMESPACE));
     }
 
     // Pass 2: names.
     let uri = match element.name.prefix() {
-        Some(prefix) => scope
-            .lookup(prefix)
-            .ok_or_else(|| Error::new(ErrorKind::UnboundNamespacePrefix, element.name.span))?,
+        Some(prefix) => Some(
+            scope
+                .lookup(prefix)
+                .ok_or_else(|| Error::new(ErrorKind::UnboundNamespacePrefix, element.name.span))?,
+        ),
         None => scope.default_uri(),
     };
-    element.name.uri = Str::from(uri);
+    element.name.uri = uri.map(Str::from);
 
     let mut has_namespaced_attr = false;
     for attr in element.attributes.iter_mut() {
-        if !attr.name.uri.as_str().is_empty() {
+        if attr.name.uri.is_some() {
             continue; // declaration, handled above
         }
         // Unprefixed attributes never take the default namespace.
@@ -121,7 +122,7 @@ pub(crate) fn resolve<'a>(element: &mut Element<'a>, scope: &mut Scope<'a>) -> P
             let uri = scope
                 .lookup(prefix)
                 .ok_or_else(|| Error::new(ErrorKind::UnboundNamespacePrefix, attr.name.span))?;
-            attr.name.uri = Str::from(uri);
+            attr.name.uri = Some(Str::from(uri));
             has_namespaced_attr = true;
         }
     }
@@ -131,7 +132,7 @@ pub(crate) fn resolve<'a>(element: &mut Element<'a>, scope: &mut Scope<'a>) -> P
     if has_namespaced_attr {
         let attrs = &element.attributes[..];
         for (i, a) in attrs.iter().enumerate() {
-            if a.name.uri.as_str().is_empty() {
+            if a.name.uri.is_none() {
                 continue;
             }
             if attrs[..i]

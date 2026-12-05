@@ -22,9 +22,14 @@
 #![cfg_attr(feature = "nightly", feature(portable_simd))]
 
 pub mod ast;
+mod case_insensitive;
 mod dtd_scanner;
 mod entity;
 mod error;
+#[cfg(feature = "html")]
+mod html_entities;
+#[cfg(feature = "html")]
+mod html_tags;
 mod namespace;
 pub mod options;
 mod parser;
@@ -37,7 +42,9 @@ mod simd;
 mod span;
 
 pub use ast::MimeType;
+pub use case_insensitive::StrCaseInsensitive;
 pub use error::{Error, ErrorKind};
+pub use namespace::{XML_NAMESPACE, XMLNS_NAMESPACE};
 pub use oxc_allocator::Allocator;
 pub use parser::Parser;
 pub use span::Span;
@@ -54,9 +61,11 @@ fn size_asserts() {
     assert_eq!(size_of::<ast::Name>(), 24);
     assert_eq!(size_of::<ast::TextSpan>(), 24);
     assert_eq!(size_of::<ast::EscapedStr>(), 32);
-    // 3. Element primitives should stay moderate, <80 bytes.
-    assert_eq!(size_of::<ast::Element>(), 80);
-    assert_eq!(size_of::<ast::Attribute>(), 72);
+    assert_eq!(size_of::<ast::QualifiedName>(), 48);
+    // 3. Element primitives should stay moderate, <=120 bytes: a qualified name carries its
+    // resolved namespace, and an element its end tag and whether it was self-closed.
+    assert_eq!(size_of::<ast::Element>(), 120);
+    assert_eq!(size_of::<ast::Attribute>(), 96);
     assert_eq!(size_of::<ast::AttributeValue>(), 40);
     assert_eq!(size_of::<ast::Text>(), 40);
 

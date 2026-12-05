@@ -7,8 +7,11 @@ use crate::Span;
 pub type ParseResult<T> = Result<T, Error>;
 
 #[derive(Clone, Debug)]
+/// An error encounted while parsing.
 pub struct Error {
+    /// The kind of error.
     pub kind: ErrorKind,
+    /// A span across the source where the error occured.
     pub span: Span,
 }
 
@@ -27,27 +30,60 @@ impl Error {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+/// The kind of error encounted while parsing.
 pub enum ErrorKind {
+    /// An error preventing the document from being parsed.
     SourceError(SourceError),
+    /// A character range not allowed by XML.
     NonXMLCharacter,
+    /// A chunk of data unrecognised by the parser.
     UnrecognisedData,
+    /// The file ended while in a non-endable state.
     UnexpectedEndOfFile,
+    /// A close tag was found in an unrecognised place.
     UnexpectedCloseTag,
+    /// A doctype was found in an unrecognised place.
     UnexpectedDoctype,
+    /// A non-whitespace character was found in an unrecognised place.
     UnexpectedNonWhitespace,
+    /// An XML attribute value was given without enclosing quotations.
     DisallowedUnquotedAttributeValue,
+    /// An XML attribute was given without a value.
     DisallowedMissingAttributeValue,
+    /// A root element was found after an existing root element.
     DisallowedMultipleRootElements,
+    /// An XML element has multiple attributes with the same name.
     DisallowedDuplicateAttributes,
+    /// An XML attribute was given with an invalid character.
     InvalidAttributeCharacter,
+    /// An invalid reference was given.
     InvalidReference,
+    /// An invalid doctype item was given.
     InvalidDoctypeData,
+    /// An unknown reference was used.
     UnknownReference,
+    /// A close tag was given that doesn't match the opening tag.
     MismatchedCloseTag,
+    /// The document has no root element.
     MissingRootElement,
+    /// A doctype ws detected.
     DTDDetected,
+    /// Too many entity references were defined.
     DTDMaxEntityReferencesExceeded,
+    /// Too many entity recursions were within an entity definition.
     DTDMaxEntityDepthExceeded,
+    /// An invalid qualified name was given.
+    InvalidQualifiedName,
+    /// An unknown namespace prefix was given.
+    UnboundNamespacePrefix,
+    /// A reserved namespace was used incorrectly.
+    ReservedNamespace,
+    /// A namespace declaration was empty.
+    EmptyNamespaceDeclaration,
+    /// A void element was given as a closing tag.
+    DisallowedVoidCloseTag,
+    /// An element was given without a closing tag.
+    UnclosedElement,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +131,12 @@ impl Display for ErrorKind {
             Self::DTDDetected => f.write_str("Doctype declaration aborted as a security risk"),
             Self::DTDMaxEntityReferencesExceeded => f.write_str("Doctype declaration declares more than the allowed number of entity references specified"),
             Self::DTDMaxEntityDepthExceeded => f.write_str("Doctype declaration declares recursive entity more than the allowed depth specified"),
+            Self::InvalidQualifiedName => f.write_str("Invalid qualified name"),
+            Self::UnboundNamespacePrefix => f.write_str("Namespace prefix is not declared"),
+            Self::ReservedNamespace => f.write_str("Reserved namespace or prefix used incorrectly"),
+            Self::EmptyNamespaceDeclaration => f.write_str("Prefixed namespace declaration cannot be empty"),
+            Self::DisallowedVoidCloseTag => f.write_str("Void elements cannot have a close tag"),
+            Self::UnclosedElement => f.write_str("Element was not closed"),
         }
     }
 }

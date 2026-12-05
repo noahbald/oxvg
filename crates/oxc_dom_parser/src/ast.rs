@@ -1,7 +1,7 @@
 use oxc_allocator::{Box, GetAllocator, Vec};
 use oxc_str::Str;
 
-use crate::{Span, simd, span::SPAN};
+use crate::{Error, Span, StrCaseInsensitive, simd, span::SPAN};
 
 #[derive(Eq, PartialEq, Debug, Clone, Copy)]
 /// Specifies whether the XML parser or the HTML parser is used.
@@ -32,6 +32,11 @@ pub struct Document<'a> {
     pub children: Vec<'a, Node<'a>>,
     /// The mime-type used by the parser.
     pub content_type: MimeType,
+    /// Problems found and recovered from while parsing HTML, for the consumer to repair or report.
+    ///
+    /// Always empty for XML, where the first problem is an `Err` instead.
+    // TODO: This only makes sense for HTML, return in explicit html parsing instead.
+    pub errors: std::vec::Vec<Error>,
 }
 
 #[derive(Debug)]
@@ -139,50 +144,100 @@ impl<'a> Node<'a> {
 pub struct Element<'a> {
     /// The span of the element.
     pub span: Span,
+    /// The span of the end tag, if one was written.
+    ///
+    /// # XML
+    ///
+    /// `None` when self-closing.
+    ///
+    /// # HTML
+    ///
+    /// `None` when self-closing, void, or erroneously unclosed.
+    pub span_end: Option<Span>,
     /// The qualified name of the element.
-    // TODO: Create `QualifiedName` type with prefix, local, and uri.
-    pub name: Name<'a>,
+    pub name: QualifiedName<'a>,
     /// The attributes of the element.
     pub attributes: Vec<'a, Attribute<'a>>,
     /// The child nodes of the element.
     pub children: Vec<'a, Node<'a>>,
+    /// Whether the start tag was written `<name ... />`.
+    ///
+    /// # HTML
+    ///
+    /// Self-closing non-void HTML elements are ignored.
+    pub self_closing: bool,
 }
 
 impl<'a> Element<'a> {
     /// Build an [Element].
     pub fn new(
         span: Span,
-        name: Name<'a>,
+        span_end: Option<Span>,
+        name: QualifiedName<'a>,
         attributes: Vec<'a, Attribute<'a>>,
         children: Vec<'a, Node<'a>>,
+        self_closing: bool,
     ) -> Self {
         Self {
             span,
+            span_end,
             name,
             attributes,
             children,
+            self_closing,
         }
     }
 
+    /// Build a self-closing [Element].
+    pub fn self_closing(
+        span: Span,
+        name: QualifiedName<'a>,
+        attributes: Vec<'a, Attribute<'a>>,
+        children: Vec<'a, Node<'a>>,
+    ) -> Self {
+        Self::new(span, None, name, attributes, children, false)
+    }
+
     /// Build an [Element] with no children or attributes.
-    pub fn empty(span: Span, name: Name<'a>, allocator: &impl GetAllocator<'a>) -> Self {
-        Self::new(span, name, Vec::new_in(allocator), Vec::new_in(allocator))
+    pub fn empty(span: Span, name: QualifiedName<'a>, allocator: &impl GetAllocator<'a>) -> Self {
+        Self::self_closing(span, name, Vec::new_in(allocator), Vec::new_in(allocator))
     }
 
     pub(crate) fn proto(start: u32, allocator: &impl GetAllocator<'a>) -> Self {
-        Self::empty(Span::splat(start), Name::proto(), allocator)
+        Self::empty(Span::splat(start), QualifiedName::proto(), allocator)
+    }
+
+    /// The `xmlns` / `xmlns:*` attributes of this element.
+    // TODO: Is this really needed?
+    pub fn namespace_declarations(&self) -> impl Iterator<Item = &Attribute<'a>> {
+        self.attributes
+            .iter()
+            .filter(|a| a.is_namespace_declaration())
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone, Copy)]
+/// An element or attribute name.
+///
+/// # XML
+///
+/// The name is split by the first `:` character.
+///
+/// # HTML
+///
+/// Outside of foreign contexts, prefixes are part of the local-name.
 pub struct QualifiedName<'a> {
+    /// The span of the name as written.
     pub span: Span,
+    /// The name as written, e.g. `svg:rect`.
     pub value: Str<'a>,
+    /// The resolved namespace URI. `None` means no namespace.
     pub uri: Option<Str<'a>>,
     prefix_len: u32,
 }
 
 impl<'a> QualifiedName<'a> {
+    /// Build a [QualifiedName].
     pub fn new<const HTML: bool>(
         span: Span,
         value: impl Into<Str<'a>>,
@@ -218,6 +273,12 @@ impl<'a> QualifiedName<'a> {
         }
     }
 
+    /// The name as a case-insensitive string.
+    pub fn case_insensitive(&self) -> StrCaseInsensitive<'a> {
+        self.value.into()
+    }
+
+    /// Whether the (local) name is a valid XML `Name` without a further colon.
     pub fn is_valid(&self) -> bool {
         let local = self.local();
         crate::simd::is_xml_name_start(local.as_bytes())
@@ -270,7 +331,8 @@ impl<'a> Name<'a> {
             return false;
         }
         if HTML {
-            simd::is_html_name_start(bytes)
+            // An attribute name may start with any byte (`=b`, `@click`, `[x]`).
+            (ATTRIBUTE || simd::is_html_name_start(bytes))
                 && if ATTRIBUTE {
                     simd::find_html_attr_name_end::<true>(&bytes[1..]).is_none()
                 } else {
@@ -288,22 +350,43 @@ pub struct Attribute<'a> {
     /// The span of the attribute.
     pub span: Span,
     /// The qualified name of the attribute.
-    pub name: Name<'a>,
+    pub name: QualifiedName<'a>,
     /// The value of the attribute.
+    ///
+    /// # HTML
+    ///
+    /// Empty attributes can have the value completely omitted (e.g. `<input disabled>`)
+    // TODO: is `<input disabled>` style always equivalent to `<input disabled="">`?
     pub value: AttributeValue<'a>,
 }
 
 impl<'a> Attribute<'a> {
     /// Build an [`Attribute`].
-    pub fn new(span: Span, name: Name<'a>, value: AttributeValue<'a>) -> Self {
+    pub fn new(span: Span, name: QualifiedName<'a>, value: AttributeValue<'a>) -> Self {
         Self { span, name, value }
     }
 
     pub(crate) fn proto() -> Self {
         Self {
             span: Span::splat(0),
-            name: Name::proto(),
+            name: QualifiedName::proto(),
             value: AttributeValue::proto(),
+        }
+    }
+
+    /// Whether the attribute was written with `=` and a value (`a=""` has one, `a` does not).
+    ///
+    /// An omitted value is positioned exactly at the end of the name. A written value always
+    /// starts after the `=`, so the two cannot be confused.
+    pub fn has_value(&self) -> bool {
+        self.value.span.start != self.name.span.end
+    }
+
+    /// `xmlns` or `xmlns:*`. Decided by name, so it works whether or not namespaces were resolved.
+    pub fn is_namespace_declaration(&self) -> bool {
+        match self.name.prefix() {
+            Some(prefix) => prefix == "xmlns",
+            None => self.name.value.as_str() == "xmlns",
         }
     }
 }
@@ -411,12 +494,28 @@ pub struct Comment<'a> {
     pub span: Span,
     /// The text content of the comment.
     pub value: TextSpan<'a>,
+    /// HTML only.
+    /// An invalid node interpreted as a comment (e.g.`<!x>`, `<?x?>`, `</3>`).
+    pub is_bogus_html: bool,
 }
 
 impl<'a> Comment<'a> {
     /// Build a [Comment].
     pub fn new(span: Span, value: TextSpan<'a>) -> Self {
-        Self { span, value }
+        Self {
+            span,
+            value,
+            is_bogus_html: false,
+        }
+    }
+
+    /// Build a bogus [Comment].
+    pub fn new_bogus(span: Span, value: TextSpan<'a>) -> Self {
+        Self {
+            span,
+            value,
+            is_bogus_html: true,
+        }
     }
 
     pub(crate) fn proto(start: u32) -> Self {
