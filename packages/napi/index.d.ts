@@ -1140,7 +1140,11 @@ export declare function extend(extend: Extends, config?: Jobs | undefined | null
 /**
  * Optimise an SVG document using the provided config
  *
+ * `options.pretty` accepts `true` (four spaces), `false` or `"none"` (no indentation),
+ * an integer from 0 to 255 (spaces), or `"tabs"`. Omitting it keeps the default output.
+ *
  * # Errors
+ * - If the formatting options are invalid
  * - If the document fails to parse
  * - If any of the optimisations fail
  * - If the optimised document fails to serialize
@@ -1164,6 +1168,14 @@ export declare function extend(extend: Extends, config?: Jobs | undefined | null
  * const result = optimise(`<svg />`, { convertPathData: {} });
  * ```
  *
+ * Or, pretty-print with four spaces
+ *
+ * ```js
+ * import { optimise } from "@oxvg/napi";
+ *
+ * const result = optimise(`<svg><g><rect/></g></svg>`, {}, { pretty: true });
+ * ```
+ *
  * Or, extend a preset
  *
  * ```js
@@ -1175,10 +1187,10 @@ export declare function extend(extend: Extends, config?: Jobs | undefined | null
  * );
  * ```
  */
-export declare function optimise(svg: string, config?: Jobs | undefined | null): string
+export declare function optimise(svg: string, config?: Jobs | undefined | null, options?: { pretty?: boolean | number | 'none' | 'tabs' } | undefined | null): string
 
 /** @see {optimise} */
-export declare function optimize(svg: string, config?: Jobs | undefined | null): string
+export declare function optimize(svg: string, config?: Jobs | undefined | null, options?: { pretty?: boolean | number | 'none' | 'tabs' } | undefined | null): string
 /**
  * Adds attributes to SVG elements in the document. This is not an optimisation
  * and will increase the size of SVG documents.

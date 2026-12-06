@@ -1,13 +1,13 @@
 //! NAPI bindings for OXVG
 use napi::{
-  Env, Error, JsValue, Status,
+  Env, Error, JsValue, Status, ValueType,
   bindgen_prelude::{FromNapiValue, Object, Unknown},
 };
 use oxvg_actions::{Action, ActionNapi, DerivedState, DerivedStateNapi};
 use oxvg_ast::{
   arena::Allocator,
   parse::roxmltree::{parse, parse_tree_with_allocator},
-  serialize::{Node as _, Options},
+  serialize::{Indent, Node as _, Options},
   visitor::Info,
 };
 use oxvg_optimiser::{Extends, Jobs};
@@ -32,11 +32,59 @@ fn validate_jobs_object(env: &Env, config: Option<Object>) -> napi::Result<Optio
     .transpose()
 }
 
+fn parse_format_options(options: Option<&Object>) -> napi::Result<Options> {
+  let Some(options) = options else {
+    return Ok(Options::default());
+  };
+  let Some(pretty) = options.get::<Unknown>("pretty")? else {
+    return Ok(Options::default());
+  };
+  let invalid_pretty = || {
+    generic_error(
+      "Valid pretty index values are `none`, `tabs`, or a number (integer from 0 to 255), or a boolean",
+    )
+  };
+  let indent = match pretty.get_type()? {
+    ValueType::Undefined => Indent::None,
+    ValueType::Boolean => {
+      if unsafe { pretty.cast::<bool>()? } {
+        Indent::Spaces(4)
+      } else {
+        Indent::None
+      }
+    }
+    ValueType::Number => {
+      let spaces: f64 = unsafe { pretty.cast()? };
+      if spaces.fract() != 0.0 || !(0.0..=f64::from(u8::MAX)).contains(&spaces) {
+        return Err(invalid_pretty());
+      }
+      // The range and integer checks above make this conversion lossless.
+      #[allow(clippy::cast_sign_loss)]
+      let spaces = spaces as u8;
+      Indent::Spaces(spaces)
+    }
+    ValueType::String => match unsafe { pretty.cast::<String>()? }.as_str() {
+      "none" => Indent::None,
+      "tabs" => Indent::Tabs,
+      _ => return Err(invalid_pretty()),
+    },
+    _ => return Err(invalid_pretty()),
+  };
+  Ok(Options {
+    indent,
+    ..Options::default()
+  })
+}
+
 #[napi]
 #[allow(clippy::needless_pass_by_value)]
 /// Optimise an SVG document using the provided config
 ///
+/// `options.pretty` accepts `true` (four spaces), `false` or `"none"` (no indentation),
+/// an integer from 0 to 255 (spaces), or `"tabs"`. Omitting it keeps the default output.
+///
 /// # Errors
+/// - If the formatting options are invalid
 /// - If the document fails to parse
 /// - If any of the optimisations fail
 /// - If the optimised document fails to serialize
@@ -60,6 +108,14 @@ fn validate_jobs_object(env: &Env, config: Option<Object>) -> napi::Result<Optio
 /// const result = optimise(`<svg />`, { convertPathData: {} });
 /// ```
 ///
+/// Or, pretty-print with four spaces
+///
+/// ```js
+/// import { optimise } from "@oxvg/napi";
+///
+/// const result = optimise(`<svg><g><rect/></g></svg>`, {}, { pretty: true });
+/// ```
+///
 /// Or, extend a preset
 ///
 /// ```js
@@ -74,15 +130,16 @@ pub fn optimise(
   env: &Env,
   svg: String,
   #[napi(ts_arg_type = "Jobs | undefined | null")] config: Option<Object>,
+  #[napi(ts_arg_type = "{ pretty?: boolean | number | 'none' | 'tabs' } | undefined | null")]
+  options: Option<Object>,
 ) -> napi::Result<String> {
   let config = validate_jobs_object(env, config)?.unwrap_or_default();
+  let options = parse_format_options(options.as_ref())?;
   parse(&svg, |dom, allocator| {
     config
       .run(dom, &Info::new(allocator))
       .map_err(generic_error)?;
-    dom
-      .serialize_with_options(Options::default())
-      .map_err(generic_error)
+    dom.serialize_with_options(options).map_err(generic_error)
   })
   .map_err(|e| Error::new(Status::InvalidArg, e.to_string()))?
 }
@@ -95,8 +152,10 @@ pub fn optimize(
   env: &Env,
   svg: String,
   #[napi(ts_arg_type = "Jobs | undefined | null")] config: Option<Object>,
+  #[napi(ts_arg_type = "{ pretty?: boolean | number | 'none' | 'tabs' } | undefined | null")]
+  options: Option<Object>,
 ) -> napi::Result<String> {
-  optimise(env, svg, config)
+  optimise(env, svg, config, options)
 }
 
 #[napi]
