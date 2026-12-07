@@ -245,6 +245,23 @@ macro_rules! jobs {
                 Ok(())
             }
 
+            /// Returns the job field names used by the JavaScript bindings.
+            #[cfg(feature = "wasm")]
+            pub fn js_field_names() -> impl Iterator<Item = String> {
+                [$(stringify!($name)),+].into_iter().map(|field| {
+                    let mut words = field.split('_');
+                    let mut name = words.next().unwrap_or_default().to_owned();
+                    for word in words {
+                        let mut chars = word.chars();
+                        if let Some(first) = chars.next() {
+                            name.push(first.to_ascii_uppercase());
+                            name.push_str(chars.as_str());
+                        }
+                    }
+                    name
+                })
+            }
+
             /// Validates whether an unparsed object key is valid.
             pub fn is_valid_key_camel(key: &str) -> bool {
                 let key_snake = Self::from_svgo_plugin_to_snake_case(key);

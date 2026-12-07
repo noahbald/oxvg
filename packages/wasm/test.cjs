@@ -23,6 +23,65 @@ const snapshotSerialize = (data) => JSON.stringify(
 );
 const snapshotOptions = { serializers: [snapshotSerialize]}
 
+test("extend inherits, disables, and configures preset jobs", () => {
+	const defaults = extend("default");
+	assert.deepEqual(extend("default", null), defaults);
+	assert.deepEqual(extend("default", {}), defaults);
+
+	const expected = { ...defaults, collapseGroups: false };
+	delete expected.removeComments;
+	delete expected.cleanupIds;
+
+	let reads = 0;
+	const result = extend("default", {
+		get removeComments() {
+			reads++;
+			return undefined;
+		},
+		cleanupIds: undefined,
+		collapseGroups: false,
+	});
+	assert.equal(reads, 1);
+	assert.deepEqual(result, expected);
+	const svg = '<svg xmlns="http://www.w3.org/2000/svg"><!--keep me--></svg>';
+	assert.equal(optimise(svg, result), svg);
+});
+
+test("extend only disables own enumerable job names", () => {
+	const preset = extend("default");
+	const config = Object.create({ removeComments: undefined, collapseGroups: false });
+	Object.defineProperty(config, "cleanupIds", { value: undefined });
+	Object.defineProperty(config, "removeMetadata", { value: false });
+	config.remove_comments = undefined;
+	assert.deepEqual(extend("default", config), {
+		...preset,
+		collapseGroups: false,
+		removeMetadata: false,
+	});
+	assert.deepEqual(extend("default", { remove_comments: undefined }), preset);
+});
+
+test("extend reads getters on the original config", () => {
+	class Config {
+		#collapseGroups = false;
+		get collapseGroups() { return this.#collapseGroups }
+		get unknownJob() { throw new Error("unexpected property read") }
+	}
+	const config = new Config();
+	assert.equal(extend("default", config).collapseGroups, false);
+});
+
+test("extend handles overrides for each preset", () => {
+	for (const preset of ["default", "safe", "none"]) {
+		const defaults = extend(preset);
+		assert.deepEqual(extend(preset, undefined), defaults);
+		const expected = { ...defaults, collapseGroups: false };
+		delete expected.removeComments;
+		assert.deepEqual(extend(preset, { removeComments: undefined, collapseGroups: false }), expected);
+		assert.deepEqual(extend(preset, { removeComments: null }), defaults);
+	}
+});
+
 test("optimise basic svg", () => {
 	const result = optimise(
 		`<svg xmlns="http://www.w3.org/2000/svg">

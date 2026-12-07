@@ -24,6 +24,55 @@ const snapshotSerialize = (data) =>
   );
 const snapshotOptions = { serializers: [snapshotSerialize] };
 
+test("extend inherits, disables, and configures preset jobs", () => {
+  const defaults = extend("Default");
+  assert.deepEqual(extend("Default", null), defaults);
+  assert.deepEqual(extend("Default", {}), defaults);
+
+  const expected = { ...defaults, collapseGroups: false };
+  delete expected.removeComments;
+  delete expected.cleanupIds;
+
+  let reads = 0;
+  const result = extend("Default", {
+    get removeComments() {
+      reads++;
+      return undefined;
+    },
+    cleanupIds: undefined,
+    collapseGroups: false,
+  });
+  assert.equal(reads, 1);
+  assert.deepEqual(result, expected);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><!--keep me--></svg>';
+  assert.equal(optimise(svg, result), svg);
+});
+
+test("extend only disables own enumerable job names", () => {
+  const preset = extend("Default");
+  const config = Object.create({ removeComments: undefined, collapseGroups: false });
+  Object.defineProperty(config, "cleanupIds", { value: undefined });
+  Object.defineProperty(config, "removeMetadata", { value: false });
+  config.remove_comments = undefined;
+  assert.deepEqual(extend("Default", config), {
+    ...preset,
+    collapseGroups: false,
+    removeMetadata: false,
+  });
+  assert.deepEqual(extend("Default", { remove_comments: undefined }), preset);
+});
+
+test("extend handles overrides for each preset", () => {
+  for (const preset of ["Default", "Safe", "None"]) {
+    const defaults = extend(preset);
+    assert.deepEqual(extend(preset, undefined), defaults);
+    const expected = { ...defaults, collapseGroups: false };
+    delete expected.removeComments;
+    assert.deepEqual(extend(preset, { removeComments: undefined, collapseGroups: false }), expected);
+    assert.throws(() => extend(preset, { removeComments: null }), TypeError);
+  }
+});
+
 test("optimise basic svg", () => {
   const result = optimise(
     `<svg xmlns="http://www.w3.org/2000/svg">
