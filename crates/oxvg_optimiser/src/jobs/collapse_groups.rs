@@ -1,4 +1,4 @@
-use std::mem;
+use std::{collections::HashSet, mem};
 
 use lightningcss::{properties::PropertyId, vendor_prefix::VendorPrefix};
 use oxvg_ast::{
@@ -59,11 +59,12 @@ impl<'input, 'arena> Visitor<'input, 'arena> for CollapseGroups {
         document: Element<'input, 'arena>,
         context: &mut Context<'input, 'arena, '_>,
     ) -> Result<PrepareOutcome, Self::Error> {
-        if !self.0 {
-            return Ok(PrepareOutcome::skip);
+        if self.0 {
+            context.query_has_stylesheet(document);
+            Ok(PrepareOutcome::none)
+        } else {
+            Ok(PrepareOutcome::skip)
         }
-        context.query_has_stylesheet(document);
-        Ok(PrepareOutcome::none)
     }
 
     fn exit_element(
@@ -125,7 +126,7 @@ fn move_attributes_to_child(element: Element, has_stylesheet: bool) {
     } else if is_node_with_filter(element) {
         log::debug!("collapse_groups: not moving attrs: filter");
         return;
-    } else if is_style_over_child(element, first_child, has_stylesheet) {
+    } else if will_styles_overwrite(element, first_child, has_stylesheet) {
         log::debug!("collapse_groups: not moving attrs: style would override child's own");
         return;
     }
@@ -230,10 +231,8 @@ fn is_position_visually_unstable<'input, 'arena>(
     is_node_clipping || is_child_transformed_group
 }
 
-/// Whether the node's `style` could override what the child sets itself, once moved onto it: a
-/// property, or part of one, the child sets as a presentation attribute, or anything a stylesheet
-/// sets.
-fn is_style_over_child<'input, 'arena>(
+/// Whether the node's `style` attribute will overwrite presentation attributes of its child.
+fn will_styles_overwrite<'input, 'arena>(
     node: Element<'input, 'arena>,
     child: Element<'input, 'arena>,
     has_stylesheet: bool,
@@ -244,40 +243,66 @@ fn is_style_over_child<'input, 'arena>(
     if has_stylesheet {
         return true;
     }
+
     let properties: Vec<_> = style
         .declarations
         .iter()
         .chain(&style.important_declarations)
-        .flat_map(|property| property_names(&property.property_id()))
+        .flat_map(|property| expand_property(property.property_id()))
         .collect();
-    child.attributes().into_iter().any(|attr| {
-        is_prefix!(attr, SVG)
-            && property_names(&PropertyId::from(&**attr.local_name()))
-                .iter()
-                .any(|name| properties.contains(name))
-    })
+    let property_names: HashSet<_> = properties.iter().map(PropertyId::name).collect();
+    child
+        .attributes()
+        .into_iter()
+        .filter(|attr| is_prefix!(attr, SVG))
+        .flat_map(|attr| expand_property(PropertyId::from(attr.name())))
+        .any(|id| property_names.contains(id.name()))
 }
 
-/// The names of a property and its parts, without vendor prefixes: the longhands of a shorthand,
-/// with what `font` resets too, and the markers `marker` sets.
-fn property_names(id: &PropertyId<'_>) -> Vec<String> {
-    let mut names: Vec<_> = id
-        .longhands()
-        .unwrap_or_default()
-        .iter()
-        .map(|part| part.name().to_string())
-        .collect();
+/// Expands a property to include its longhands.
+fn expand_property(id: PropertyId<'_>) -> Vec<PropertyId<'_>> {
     match id {
-        PropertyId::Font => names.extend(
-            ["font-variant", "font-size-adjust", "font-kerning"].map(String::from),
-        ),
-        PropertyId::Marker => {
-            names.extend(["marker-start", "marker-mid", "marker-end"].map(String::from));
+        PropertyId::Font => {
+            let longhands = id.longhands().expect("`font` always has longhands");
+            let mut expansion = vec![
+                id,
+                PropertyId::Custom(
+                    lightningcss::properties::custom::CustomPropertyName::Unknown(
+                        "font-variant".into(),
+                    ),
+                ),
+                PropertyId::Custom(
+                    lightningcss::properties::custom::CustomPropertyName::Unknown(
+                        "font-size-adjust".into(),
+                    ),
+                ),
+                PropertyId::Custom(
+                    lightningcss::properties::custom::CustomPropertyName::Unknown(
+                        "font-kerning".into(),
+                    ),
+                ),
+            ];
+            expansion.extend(longhands);
+            expansion
         }
-        _ => {}
+        PropertyId::Marker => {
+            debug_assert!(id.longhands().is_none());
+            vec![
+                id,
+                PropertyId::MarkerStart,
+                PropertyId::MarkerMid,
+                PropertyId::MarkerEnd,
+            ]
+        }
+        _ => {
+            if let Some(mut longhands) = id.longhands() {
+                longhands.push(id);
+                longhands
+            } else {
+                vec![id]
+            }
+        }
     }
-    names.push(id.name().to_string());
-    names
 }
 
 fn is_node_with_filter(node: Element) -> bool {
