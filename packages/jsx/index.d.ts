@@ -549,6 +549,15 @@ export interface CleanupNumericValues {
  *
  * For removing empty groups, see [`super::RemoveEmptyContainers`].
  *
+ * # Differences to SVGO
+ *
+ * When the only child has its own value of an attribute that isn't inherited,
+ * SVGO keeps the group if the values differ and drops the group's value if
+ * they are the same, so an attribute whose effect stacks, such as `opacity`,
+ * then applies once instead of twice. We keep the group for an attribute that
+ * stacks, whatever the child's value, and drop the group's value of one that
+ * doesn't, such as `flood-color`.
+ *
  * # Correctness
  *
  * This job should never visually change the document.
@@ -1256,6 +1265,12 @@ export interface RemoveElementsByAttr {
 /**
  * Removes empty attributes from elements when safe to do so.
  *
+ * # Differences to SVGO
+ *
+ * SVGO removes unknown empty attributes, such as `rdf:about` on `cc:Work`,
+ * and some whose empty value means something, such as `xml:lang`. We keep
+ * both.
+ *
  * # Correctness
  *
  * This job should never visually change the document.
@@ -1487,10 +1502,6 @@ export type RemoveTitle =
  * attributes that are not expected on a given element. Removes attributes that are
  * the default for a given element. Removes elements that are not expected as a child
  * for a given element.
- *
- * # Differences to SVGO
- *
- * SVGO will avoid removing `<tspan>` from `<a>`, whereas we will remove it.
  *
  * # Correctness
  *
