@@ -1,7 +1,7 @@
 //! NAPI bindings for OXVG
 use napi::{
   Env, Error, JsValue, Status,
-  bindgen_prelude::{FromNapiValue, Object, Unknown},
+  bindgen_prelude::{FromNapiValue, JsObjectValue, Object, Unknown},
 };
 use oxvg_actions::{Action, ActionNapi, DerivedState, DerivedStateNapi};
 use oxvg_ast::{
@@ -101,13 +101,32 @@ pub fn optimize(
 
 #[napi]
 #[allow(clippy::needless_pass_by_value)]
-/// Returns the given config with omitted options replaced with the config provided by `extends`.
-/// I.e. acts like `{ ...extends, ...config }`
-pub fn extend(extend: Extends, config: Option<Jobs>) -> Jobs {
-  match config {
-    Some(ref jobs) => extend.extend(jobs),
-    None => extend.jobs(),
+/// Extends a preset. Omitted jobs keep their preset values. An own enumerable job set to `null` or `undefined` is disabled.
+///
+/// # Errors
+/// Returns an error if the configuration cannot be read as job options.
+pub fn extend(
+  env: &Env,
+  extend: Extends,
+  #[napi(ts_arg_type = "{ [K in keyof Jobs]?: Jobs[K] | null | undefined } | undefined | null")]
+  config: Option<Object>,
+) -> napi::Result<Jobs> {
+  let mut result = extend.jobs();
+  if let Some(config) = config {
+    let keys = Object::keys(&config)?;
+    let mut defined = Object::new(env)?;
+    for name in Jobs::js_field_names() {
+      if let Some(value) = config.get::<Option<Unknown>>(&name)?.flatten() {
+        defined.set(&name, value)?;
+      } else if keys.contains(&name) && config.has_own_property(&name)? {
+        // napi_get_property_names includes enumerable properties from prototypes.
+        result.omit(&name);
+      }
+    }
+    let overrides = unsafe { Jobs::from_napi_value(env.raw(), defined.raw()) }?;
+    result.extend(&overrides);
   }
+  Ok(result)
 }
 
 #[napi]

@@ -120,13 +120,35 @@ pub fn convert_svgo_config(config: Option<Vec<JsValue>>) -> Result<Jobs, String>
 
 #[wasm_bindgen]
 #[allow(clippy::needless_pass_by_value)]
-/// Returns the given config with omitted options replaced with the config provided by `extends`.
-/// I.e. acts like `{ ...extends, ...config }`
-pub fn extend(extends: &Extends, config: Option<Jobs>) -> Jobs {
-    match config {
-        Some(ref jobs) => extends.extend(jobs),
-        None => extends.jobs(),
+/// Extends a preset. Omitted jobs keep their preset values. An own enumerable job set to `null` or `undefined` is disabled.
+///
+/// # Errors
+/// Returns an error if the configuration cannot be read as job options.
+pub fn extend(
+    extends: &Extends,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "{ [K in keyof Jobs]?: Jobs[K] | null | undefined } | null"
+    )]
+    config: JsValue,
+) -> Result<Jobs, JsValue> {
+    let mut result = extends.jobs();
+    if !config.is_null_or_undefined() {
+        if !config.is_object() {
+            return Err(js_sys::TypeError::new("Expected a job configuration object").into());
+        }
+        let object = config.unchecked_ref::<js_sys::Object>();
+        let keys = js_sys::Object::keys(object);
+        // Serde reads only the declared job fields from the original object.
+        let overrides = serde_wasm_bindgen::from_value(config)?;
+        // Restore defined overrides below. Nullish own properties stay disabled.
+        for name in keys.iter().filter_map(|key| key.as_string()) {
+            if !name.contains('_') {
+                result.omit(&name);
+            }
+        }
+        result.extend(&overrides);
     }
+    Ok(result)
 }
 
 /// Converts an atom to a plain string
