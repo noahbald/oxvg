@@ -38,7 +38,7 @@ test("extend inherits, disables, and configures preset jobs", () => {
 			reads++;
 			return undefined;
 		},
-		cleanupIds: undefined,
+		cleanupIds: null,
 		collapseGroups: false,
 	});
 	assert.equal(reads, 1);
@@ -49,25 +49,28 @@ test("extend inherits, disables, and configures preset jobs", () => {
 
 test("extend only disables own enumerable job names", () => {
 	const preset = extend("default");
-	const config = Object.create({ removeComments: undefined, collapseGroups: false });
+	const config = Object.create({ removeComments: undefined, removeMetadata: null, collapseGroups: false });
 	Object.defineProperty(config, "cleanupIds", { value: undefined });
-	Object.defineProperty(config, "removeMetadata", { value: false });
+	Object.defineProperty(config, "removeTitle", { value: false });
 	config.remove_comments = undefined;
 	assert.deepEqual(extend("default", config), {
 		...preset,
 		collapseGroups: false,
-		removeMetadata: false,
+		removeTitle: false,
 	});
 	assert.deepEqual(extend("default", { remove_comments: undefined }), preset);
+	assert.throws(() => extend("default", { collapseGroups: "invalid" }), /bool/);
 });
 
 test("extend reads getters on the original config", () => {
 	class Config {
 		#collapseGroups = false;
 		get collapseGroups() { return this.#collapseGroups }
-		get unknownJob() { throw new Error("unexpected property read") }
 	}
-	const config = new Config();
+	const config = Object.defineProperty(new Config(), "unknownJob", {
+		enumerable: true,
+		get() { throw new Error("unexpected property read") },
+	});
 	assert.equal(extend("default", config).collapseGroups, false);
 });
 
@@ -78,7 +81,7 @@ test("extend handles overrides for each preset", () => {
 		const expected = { ...defaults, collapseGroups: false };
 		delete expected.removeComments;
 		assert.deepEqual(extend(preset, { removeComments: undefined, collapseGroups: false }), expected);
-		assert.deepEqual(extend(preset, { removeComments: null }), defaults);
+		assert.deepEqual(extend(preset, { removeComments: null, collapseGroups: false }), expected);
 	}
 });
 

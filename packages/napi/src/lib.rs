@@ -101,25 +101,29 @@ pub fn optimize(
 
 #[napi]
 #[allow(clippy::needless_pass_by_value)]
-/// Extends a preset. Omitted jobs keep their preset values. An explicit `undefined` disables a job.
+/// Extends a preset. Omitted jobs keep their preset values. An own enumerable job set to `null` or `undefined` is disabled.
 ///
 /// # Errors
 /// Returns an error if the configuration cannot be read as job options.
 pub fn extend(
   env: &Env,
   extend: Extends,
-  #[napi(ts_arg_type = "{ [K in keyof Jobs]?: Jobs[K] | undefined } | undefined | null")]
+  #[napi(ts_arg_type = "{ [K in keyof Jobs]?: Jobs[K] | null | undefined } | undefined | null")]
   config: Option<Object>,
 ) -> napi::Result<Jobs> {
   let mut result = extend.jobs();
   if let Some(config) = config {
-    let overrides = unsafe { Jobs::from_napi_value(env.raw(), config.raw()) }?;
-    for key in Object::keys(&config)? {
-      // Defined overrides are restored below. Only JavaScript field names can clear jobs.
-      if !key.contains('_') && config.has_own_property(&key)? {
-        result.omit(&key);
+    let keys = Object::keys(&config)?;
+    let mut defined = Object::new(env)?;
+    for name in Jobs::js_field_names() {
+      if let Some(value) = config.get::<Option<Unknown>>(&name)?.flatten() {
+        defined.set(&name, value)?;
+      } else if keys.contains(&name) && config.has_own_property(&name)? {
+        // napi_get_property_names includes enumerable properties from prototypes.
+        result.omit(&name);
       }
     }
+    let overrides = unsafe { Jobs::from_napi_value(env.raw(), defined.raw()) }?;
     result.extend(&overrides);
   }
   Ok(result)

@@ -120,14 +120,14 @@ pub fn convert_svgo_config(config: Option<Vec<JsValue>>) -> Result<Jobs, String>
 
 #[wasm_bindgen]
 #[allow(clippy::needless_pass_by_value)]
-/// Extends a preset. Omitted jobs keep their preset values. An explicit `undefined` disables a job.
+/// Extends a preset. Omitted jobs keep their preset values. An own enumerable job set to `null` or `undefined` is disabled.
 ///
 /// # Errors
 /// Returns an error if the configuration cannot be read as job options.
 pub fn extend(
     extends: &Extends,
     #[wasm_bindgen(
-        unchecked_optional_param_type = "{ [K in keyof Jobs]?: Jobs[K] | undefined } | null"
+        unchecked_optional_param_type = "{ [K in keyof Jobs]?: Jobs[K] | null | undefined } | null"
     )]
     config: JsValue,
 ) -> Result<Jobs, JsValue> {
@@ -137,20 +137,15 @@ pub fn extend(
             return Err(js_sys::TypeError::new("Expected a job configuration object").into());
         }
         let object = config.unchecked_ref::<js_sys::Object>();
-        let enumerable = js_sys::Set::new(&js_sys::Object::keys(object));
-        let overrides = js_sys::Object::new();
-        for name in Jobs::js_field_names() {
-            let key = JsValue::from_str(&name);
-            let value = js_sys::Reflect::get(object, &key)?;
-            if value.is_undefined() {
-                if enumerable.has(&key) {
-                    result.omit(&name);
-                }
-            } else {
-                js_sys::Reflect::set(&overrides, &key, &value)?;
+        let keys = js_sys::Object::keys(object);
+        // Serde reads only the declared job fields from the original object.
+        let overrides = serde_wasm_bindgen::from_value(config)?;
+        // Restore defined overrides below. Nullish own properties stay disabled.
+        for name in keys.iter().filter_map(|key| key.as_string()) {
+            if !name.contains('_') {
+                result.omit(&name);
             }
         }
-        let overrides = serde_wasm_bindgen::from_value(overrides.into())?;
         result.extend(&overrides);
     }
     Ok(result)

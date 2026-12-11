@@ -246,7 +246,7 @@ macro_rules! jobs {
             }
 
             /// Returns the job field names used by the JavaScript bindings.
-            #[cfg(feature = "wasm")]
+            #[cfg(feature = "napi")]
             pub fn js_field_names() -> impl Iterator<Item = String> {
                 [$(stringify!($name)),+].into_iter().map(|field| {
                     let mut words = field.split('_');

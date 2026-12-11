@@ -1132,12 +1132,12 @@ export declare class Actor {
 export declare function convertSvgoConfig(config?: Array<'preset-default' | {[K in keyof Jobs]: K | { name: K, params?: Jobs[K] }}[keyof Jobs]> | undefined | null): Jobs
 
 /**
- * Extends a preset. Omitted jobs keep their preset values. An explicit `undefined` disables a job.
+ * Extends a preset. Omitted jobs keep their preset values. An own enumerable job set to `null` or `undefined` is disabled.
  *
  * # Errors
  * Returns an error if the configuration cannot be read as job options.
  */
-export declare function extend(extend: Extends, config?: { [K in keyof Jobs]?: Jobs[K] | undefined } | undefined | null): Jobs
+export declare function extend(extend: Extends, config?: { [K in keyof Jobs]?: Jobs[K] | null | undefined } | undefined | null): Jobs
 
 /**
  * Optimise an SVG document using the provided config
