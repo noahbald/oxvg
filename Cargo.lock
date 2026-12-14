@@ -1757,13 +1757,14 @@ dependencies = [
 
 [[package]]
 name = "napi"
-version = "3.12.0"
+version = "3.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f71d6bc097c4a6eb853c3f24991ab8c9f50f57d1f719e305175541482217e36"
+checksum = "a4e2cf85c02d9b057898c485b824c3c416b65193689e2b7f517efc94b86ed24c"
 dependencies = [
  "bitflags 2.13.1",
  "ctor",
  "futures",
+ "libc",
  "napi-build",
  "napi-sys",
  "nohash-hasher",
@@ -1772,9 +1773,9 @@ dependencies = [
 
 [[package]]
 name = "napi-build"
-version = "2.4.0"
+version = "2.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5282704fbe8d49b0cf8b08e3f33233416a528658f205c7e5ace63b582de0b11c"
+checksum = "b899b545d3aa6dca985939059f258c5488d34e4ecf39c274e20009748f4b846d"
 
 [[package]]
 name = "napi-derive"
@@ -1805,9 +1806,9 @@ dependencies = [
 
 [[package]]
 name = "napi-sys"
-version = "3.3.0"
+version = "3.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85fbf1fa9f1babfe396d74bbbf52b3643770243e8f5b0b46715d4caf7f0dfc9a"
+checksum = "e22a4f25c16a5c5411d987cd6fbd48313522ae1789ade2d6dd3efdc6d40a0fc8"
 dependencies = [
  "libloading 0.9.0",
 ]
@@ -2220,7 +2221,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -2251,7 +2252,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_actions"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "getrandom 0.4.3",
  "insta",
@@ -2273,7 +2274,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_ast"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "bitflags 2.13.1",
  "bytecount",
@@ -2303,7 +2304,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_collections"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "bitflags 2.13.1",
  "cssparser",
@@ -2327,7 +2328,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_jsx"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "clap",
  "convert_case 0.11.0",
@@ -2353,7 +2354,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_jsx_napi"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "napi",
  "napi-build",
@@ -2368,7 +2369,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_lint"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "bytecount",
  "clap",
@@ -2385,7 +2386,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_napi"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "napi",
  "napi-build",
@@ -2400,7 +2401,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_optimiser"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "anyhow",
  "bitflags 2.13.1",
@@ -2441,7 +2442,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_parse"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "cssparser",
  "lightningcss",
@@ -2449,7 +2450,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_path"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "bitflags 2.13.1",
  "geo",
@@ -2478,7 +2479,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_serialize"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "cssparser",
  "lightningcss",
@@ -2486,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "oxvg_wasm"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "console_error_panic_hook",
  "getrandom 0.3.4",
