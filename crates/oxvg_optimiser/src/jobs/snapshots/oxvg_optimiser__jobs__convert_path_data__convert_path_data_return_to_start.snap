@@ -1,0 +1,23 @@
+---
+source: crates/oxvg_optimiser/src/jobs/convert_path_data.rs
+expression: "test_config(r#\"{ \"convertPathData\": {} }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" stroke=\"black\">\n    <!-- an open segment that returns to its start keeps its caps -->\n    <path d=\"M2 2L6 2L6 6L2 2\"/>\n    <path d=\"M2 2L6 2Q6 6 2 2\"/>\n    <path d=\"M2 2h4v4H2V2M10 10l4 4\"/>\n    <!-- a line back to the start doesn't end the segment -->\n    <path d=\"M2 2L6 6L2 2L2 6\"/>\n    <!-- a closed segment stays closed -->\n    <path d=\"M2 2L6 2L6 6L2 2Z\"/>\n    <path d=\"M2 2L6 2L6 6Z\"/>\n    <!-- it's closed where that draws the same -->\n    <path d=\"M2 2L6 2L6 6L2 2\" stroke=\"none\"/>\n    <path d=\"M2 2L6 2L6 6L2 2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n    <path d=\"M2 2L6 2L6 6L2 2.0004\" stroke=\"none\"/>\n    <!-- and not where it doesn't -->\n    <path d=\"M2 2L6 2L6 6L2 2\" stroke-linecap=\"round\"/>\n    <path d=\"M2 2L6 2L6 6L2 2\" stroke=\"none\" marker-start=\"url(#a)\"/>\n    <path d=\"M2 2L6 2L6 6L2 2\" stroke=\"none\" marker-end=\"url(#a)\"/>\n</svg>\"#),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#000">
+    <!-- an open segment that returns to its start keeps its caps -->
+    <path d="M2 2h4v4L2 2"/>
+    <path d="M2 2h4q0 4-4 0"/>
+    <path d="M2 2h4v4H2V2m8 8 4 4"/>
+    <!-- a line back to the start doesn't end the segment -->
+    <path d="m2 2 4 4-4-4v4"/>
+    <!-- a closed segment stays closed -->
+    <path d="M2 2h4v4Z"/>
+    <path d="M2 2h4v4Z"/>
+    <!-- it's closed where that draws the same -->
+    <path d="M2 2h4v4Z" stroke="none"/>
+    <path d="M2 2h4v4Z" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M2 2h4v4Z" stroke="none"/>
+    <!-- and not where it doesn't -->
+    <path d="M2 2h4v4L2 2" stroke-linecap="round"/>
+    <path d="M2 2h4v4L2 2" stroke="none" marker-start="url(#a)"/>
+    <path d="M2 2h4v4L2 2" stroke="none" marker-end="url(#a)"/>
+</svg>

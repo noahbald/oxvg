@@ -194,7 +194,6 @@ impl Segment {
         iterator: &mut impl Iterator<Item = &'a command::Data>,
         start: &mut Point,
         cursor: &mut Point,
-        tolerance: &Tolerance,
     ) -> Self {
         let mut result = Segment {
             start: *start,
@@ -213,25 +212,18 @@ impl Segment {
         if result.data.is_empty() {
             return result;
         }
+        // Only `Z` closes a segment: returning to its start leaves the caps of a stroke
         if z_end {
             *cursor = result.start;
             result.closed = true;
-            return result;
         }
-
-        let tolerance_squared = tolerance.positional * tolerance.positional;
-        // NOTE: `start` may already be the start of the next segment
-        result.closed = result
-            .start
-            .distance_squared(result.data().last().unwrap().end_point())
-            < tolerance_squared;
         result
     }
 }
 
 impl Path {
     /// Returns the segment path from a parsed svg path.
-    pub fn from_svg(value: &crate::Path, tolerance: &Tolerance) -> Self {
+    pub fn from_svg(value: &crate::Path, _tolerance: &Tolerance) -> Self {
         let mut result = Path(vec![]);
         let mut iterator = value.0.iter().peekable();
         let mut start = match iterator.next() {
@@ -241,7 +233,7 @@ impl Path {
         };
         let mut cursor = start;
         while iterator.peek().is_some() {
-            let component = Segment::take(&mut iterator, &mut start, &mut cursor, tolerance);
+            let component = Segment::take(&mut iterator, &mut start, &mut cursor);
             result.0.push(component);
         }
         if result.0.is_empty() {
@@ -371,7 +363,7 @@ impl Path {
             let h_to = command::Data::HorizontalLineTo([to.x]);
             let h_by = command::Data::HorizontalLineBy([by.x]);
             compactest(previous, h_by, h_to, implicit, precision)
-        } else if to == segment_start {
+        } else if close && to == segment_start {
             command::Data::ClosePath
         } else {
             let l_to = command::Data::LineTo(to.into());
@@ -662,12 +654,12 @@ mod test {
                     Data::LineTo(Point::new(15.0, 5.0)),
                     Data::LineTo(Point::new(5.0, 5.0))
                 ],
-                closed: true
+                closed: false
             }])
         );
 
         let path = path.to_svg(&tolerance, true);
-        assert_eq!(path.to_string().as_str(), "M5 5v10h10V5H5Z");
+        assert_eq!(path.to_string().as_str(), "M5 5v10h10V5H5");
     }
 
     #[test]
@@ -724,21 +716,24 @@ mod test {
     }
 
     #[test]
-    fn closed_segment_followed_by_another() {
-        // The first segment returns to its own start, so it's closed the same
-        // as it would be were it the last.
-        let source = "M5,5 L5,15 L15,15 L15,5 L5,5 M20,20 L25,25";
+    fn segment_returning_to_its_start() {
+        // Only `Z` closes a segment: a stroke draws caps where an open one
+        // returns to its start, and a join where a closed one does.
+        let source = "M5,5 L5,15 L15,15 L15,5 L5,5 M20,20 L25,25 M30,30 L35,30 L35,35 Z";
         let path = crate::Path::parse_string(source).unwrap();
         let tolerance = Tolerance::default();
         let path = Path::from_svg(&path, &tolerance);
 
         assert_eq!(
             path.0.iter().map(Segment::closed).collect::<Vec<_>>(),
-            vec![true, false]
+            vec![false, false, true]
         );
 
         let path = path.to_svg(&tolerance, true);
-        assert_eq!(path.to_string().as_str(), "M5 5v10h10V5H5Zm15 15 5 5");
+        assert_eq!(
+            path.to_string().as_str(),
+            "M5 5v10h10V5H5m15 15 5 5M30 30h5v5Z"
+        );
     }
 
     #[test]

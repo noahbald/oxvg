@@ -145,7 +145,7 @@ impl From<&ConvertPathData> for optimize::Options {
     fn from(val: &ConvertPathData) -> Self {
         use optimize::Options;
 
-        let mut output = Options::empty();
+        let mut output = Options::CloseReturningSegments;
         output.set(Options::CloseSegments, val.close_segments);
         output.set(Options::UniteSegments, val.unite_segments);
         output.set(Options::JoinNodes, val.join_nodes);
@@ -599,8 +599,9 @@ fn convert_path_data_open_segments() -> anyhow::Result<()> {
     <path d="M2 2l4 4M6 6L10 2"/>
     <path d="M2 12 6 8l2 2a6 6 0 0 1 3-3l2-1m0 0-3-1m3 1-1 3"/>
     <path d="M8.683 5A3.75 3.75 0 0 1 15.318 5m0 0c.427-.283.815-.62 1.155-.999"/>
-    <!-- but is by returning to its own start -->
+    <!-- but is by `Z` -->
     <path d="M2 2h4v4zm0 0 8 8"/>
+    <!-- and not by returning to its own start, where a stroke has caps, not a join -->
     <path d="M2 2h4v4H2V2M10 10l4 4"/>
 </svg>"#
         )
@@ -620,6 +621,38 @@ fn convert_path_data_selector_list() -> anyhow::Result<()> {
     <!-- keep zero-length segments when a selector list makes their caps round -->
     <style>.a, path { stroke-linecap: round }</style>
     <path d="M10 10 l0 0" stroke="black" stroke-width="10"/>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn convert_path_data_return_to_start() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertPathData": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black">
+    <!-- an open segment that returns to its start keeps its caps -->
+    <path d="M2 2L6 2L6 6L2 2"/>
+    <path d="M2 2L6 2Q6 6 2 2"/>
+    <path d="M2 2h4v4H2V2M10 10l4 4"/>
+    <!-- a line back to the start doesn't end the segment -->
+    <path d="M2 2L6 6L2 2L2 6"/>
+    <!-- a closed segment stays closed -->
+    <path d="M2 2L6 2L6 6L2 2Z"/>
+    <path d="M2 2L6 2L6 6Z"/>
+    <!-- it's closed where that draws the same -->
+    <path d="M2 2L6 2L6 6L2 2" stroke="none"/>
+    <path d="M2 2L6 2L6 6L2 2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M2 2L6 2L6 6L2 2.0004" stroke="none"/>
+    <!-- and not where it doesn't -->
+    <path d="M2 2L6 2L6 6L2 2" stroke-linecap="round"/>
+    <path d="M2 2L6 2L6 6L2 2" stroke="none" marker-start="url(#a)"/>
+    <path d="M2 2L6 2L6 6L2 2" stroke="none" marker-end="url(#a)"/>
 </svg>"#
         ),
     )?);

@@ -56,7 +56,7 @@ bitflags! {
         /// - `stroke` + `stroke-linecap`: Unsafe
         /// - `marker-*`: Safe
         const RemoveNoopCommands = 1 << 4;
-        /// Replace final line commands of segments that return to the start with `Z`.
+        /// Replace final line commands of closed segments that return to the start with `Z`.
         /// Remove `Z` when retained final commands of segments return to the start.
         ///
         /// - `fill`: Safe
@@ -79,11 +79,22 @@ bitflags! {
         ///
         /// - `*`: Safe
         const SmartArcRounding = 1 << 8;
+        /// Close segments that end where they start.
+        ///
+        /// - `fill`: Safe
+        /// - `fill-rule: "evenodd"`: Safe
+        /// - `fill-rule: "nonzero"`: Safe
+        /// - `stroke`: Unsafe
+        /// - `stroke`
+        ///      + `stroke-linecap: "round"`
+        ///      + `stroke-linejoin: "round"`: Safe
+        /// - `marker-*`: Unsafe
+        const CloseReturningSegments = 1 << 9;
 
         /// A set of flags that should be excluded when `stroke` is present
-        const UnsafeStroke = Self::CloseSegments.union(Self::UniteSegments).union(Self::RemoveCloseLine).bits();
+        const UnsafeStroke = Self::CloseSegments.union(Self::UniteSegments).union(Self::RemoveCloseLine).union(Self::CloseReturningSegments).bits();
         /// A set of flags that should be excluded when `marker-*` is present
-        const UnsafeMarker = Self::UniteSegments.union(Self::RemoveEmptySegments).bits();
+        const UnsafeMarker = Self::UniteSegments.union(Self::RemoveEmptySegments).union(Self::CloseReturningSegments).bits();
         /// A set of flags that should be excluded when `marker-start` is present
         const UnsafeMarkerStart = Self::UnsafeMarker.bits();
         /// A set of flags that should be excluded when `marker-mid` is present
@@ -121,12 +132,15 @@ impl Path {
     /// let options = Options::default();
     ///
     /// path = path.optimize(options, &Tolerance::default());
-    /// assert_eq!(&path.to_string(), "M10 30v20l20-20H10Z");
+    /// assert_eq!(&path.to_string(), "M10 30v20l20-20H10");
     /// ```
     #[must_use]
     pub fn optimize(&self, options: Options, tolerance: &Tolerance) -> Path {
         let mut segments = segment::Path::from_svg(self, tolerance);
 
+        if options.contains(Options::CloseReturningSegments) {
+            segments.close_returning_segments(tolerance);
+        }
         if options.contains(Options::CloseSegments) {
             segments.close_segments();
         }
@@ -144,6 +158,9 @@ impl crate::paths::bool::Path {
     /// Returns an optimised version of the input path, including unions when safe to do so.
     #[must_use]
     pub fn optimize(mut self, options: Options, tolerance: &Tolerance) -> Path {
+        if options.contains(Options::CloseReturningSegments) {
+            self.inner.close_returning_segments(tolerance);
+        }
         if options.contains(Options::CloseSegments) {
             self.inner.close_segments();
         }

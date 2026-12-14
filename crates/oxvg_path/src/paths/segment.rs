@@ -5,7 +5,7 @@
 //! - Simplification of paths and segments
 //! - Boolean operations of paths and segments
 //! - Translations of paths and segments
-use crate::geometry::{Arc, Curve, Point};
+use crate::geometry::{Arc, Curve, Point, Tolerance};
 
 mod convert;
 #[cfg(feature = "optimise")]
@@ -158,6 +158,16 @@ impl Segment {
 }
 
 impl Path {
+    /// Closes unclosed segments that end where they start.
+    pub fn close_returning_segments(&mut self, tolerance: &Tolerance) {
+        let tolerance_squared = tolerance.square();
+        for segment in self.0.iter_mut().filter(|s| !s.closed) {
+            segment.closed = segment.data.last().is_some_and(|last| {
+                last.end_point().distance_squared(segment.start) < *tolerance_squared
+            });
+        }
+    }
+
     /// Closes unclosed segments within the path.
     pub fn close_segments(&mut self) {
         for segment in self.0.iter_mut().filter(|s| !s.closed) {
