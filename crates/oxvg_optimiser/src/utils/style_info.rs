@@ -118,7 +118,10 @@ pub fn gather_optimize_options(
     // PERF: Branchless
     options &= !optimize::Options::UnsafeStroke
         | optimize::Options::from_bits_retain((!maybe_has_stroke as u16) * u16::MAX);
-    options.set(optimize::Options::CloseSegments, safe_to_close);
+    options.set(
+        optimize::Options::CloseSegments | optimize::Options::CloseReturningSegments,
+        safe_to_close,
+    );
     options &= !optimize::Options::UnsafeStrokeLinecap
         | optimize::Options::from_bits_retain(
             (!(maybe_has_stroke && maybe_has_linecap) as u16) * u16::MAX,
