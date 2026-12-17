@@ -500,6 +500,7 @@ impl<'input, 'arena> CollectMatchingSelectors<'_, '_, 'input, 'arena> {
         &mut self,
         selector: &mut Selector<'input>,
         declarations: &DeclarationBlock<'input>,
+        nested: bool,
     ) -> SelectorMatches<'input, 'arena> {
         let dynamic = self.is_dynamically_referenced(selector);
         let matches = selector
@@ -516,6 +517,10 @@ impl<'input, 'arena> CollectMatchingSelectors<'_, '_, 'input, 'arena> {
                     .map(Iterator::collect::<Vec<_>>)
             });
         let tokens = match &matches {
+            _ if nested => {
+                log::debug!("retained selector: nested rule");
+                None
+            }
             _ if dynamic => {
                 log::debug!("retained selector: dynamic reference used");
                 None
@@ -562,21 +567,20 @@ impl<'input, 'arena> CollectMatchingSelectors<'_, '_, 'input, 'arena> {
     /// that it still matches them.
     fn keep_overridden(&mut self) {
         let selectors = &mut self.selectors;
-        loop {
-            let mut kept_any = false;
-            for i in 0..selectors.len() {
-                if selectors[i].tokens.is_some()
-                    && selectors.iter().enumerate().any(|(j, kept)| {
-                        kept.tokens.is_none() && kept.overrides(j, &selectors[i], i)
-                    })
-                {
-                    log::debug!("retained selector: overridden by a rule that stays");
-                    selectors[i].tokens = None;
-                    kept_any = true;
-                }
-            }
-            if !kept_any {
-                break;
+        // Only a selector that wins in the cascade can override another, so in the order of the
+        // cascade each one is decided once every one that could override it is.
+        let mut order: Vec<usize> = (0..selectors.len()).collect();
+        order.sort_unstable_by(|&a, &b| {
+            (selectors[b].specificity, b).cmp(&(selectors[a].specificity, a))
+        });
+        for (pos, &i) in order.iter().enumerate() {
+            if selectors[i].tokens.is_some()
+                && order[..pos].iter().any(|&j| {
+                    selectors[j].tokens.is_none() && selectors[j].overrides(j, &selectors[i], i)
+                })
+            {
+                log::debug!("retained selector: overridden by a rule that stays");
+                selectors[i].tokens = None;
             }
         }
         for selector in selectors.iter().filter(|s| s.tokens.is_none()) {
@@ -688,10 +692,7 @@ impl<'input> visitor::Visitor<'input> for CollectMatchingSelectors<'_, '_, 'inpu
         let nested = !style.rules.0.is_empty();
         let Some(index) = &mut self.visited else {
             for selector in &mut style.selectors.0 {
-                let mut collected = self.collect(selector, &style.declarations);
-                if nested {
-                    collected.tokens = None;
-                }
+                let collected = self.collect(selector, &style.declarations, nested);
                 self.selectors.push(collected);
             }
             return Ok(());
