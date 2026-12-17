@@ -1,16 +1,17 @@
-use std::mem;
+use std::{collections::HashSet, mem};
 
 use lightningcss::{properties::PropertyId, vendor_prefix::VendorPrefix};
 use oxvg_ast::{
     element::Element,
     get_attribute, has_attribute, is_element,
-    visitor::{Context, PrepareOutcome, Visitor},
+    visitor::{Context, ContextFlags, PrepareOutcome, Visitor},
 };
 use oxvg_collections::{
     atom::Atom,
     attribute::{Attr, AttributeInfo, inheritable::Inheritable},
     content_type::ContentType,
     element::ElementCategory,
+    is_prefix,
 };
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -55,20 +56,21 @@ impl<'input, 'arena> Visitor<'input, 'arena> for CollapseGroups {
 
     fn prepare(
         &self,
-        _document: Element<'input, 'arena>,
-        _context: &mut Context<'input, 'arena, '_>,
+        document: Element<'input, 'arena>,
+        context: &mut Context<'input, 'arena, '_>,
     ) -> Result<PrepareOutcome, Self::Error> {
-        Ok(if self.0 {
-            PrepareOutcome::none
+        if self.0 {
+            context.query_has_stylesheet(document);
+            Ok(PrepareOutcome::none)
         } else {
-            PrepareOutcome::skip
-        })
+            Ok(PrepareOutcome::skip)
+        }
     }
 
     fn exit_element(
         &self,
         element: Element<'input, 'arena>,
-        _context: &mut Context<'input, 'arena, '_>,
+        context: &mut Context<'input, 'arena, '_>,
     ) -> Result<(), Self::Error> {
         let Some(parent) = Element::parent_element(&element) else {
             return Ok(());
@@ -81,7 +83,10 @@ impl<'input, 'arena> Visitor<'input, 'arena> for CollapseGroups {
             return Ok(());
         }
 
-        move_attributes_to_child(element);
+        let has_stylesheet = context
+            .flags
+            .contains(ContextFlags::query_has_stylesheet_result);
+        move_attributes_to_child(element, has_stylesheet);
         flatten_when_all_attributes_moved(element);
         Ok(())
     }
@@ -93,7 +98,7 @@ impl Default for CollapseGroups {
     }
 }
 
-fn move_attributes_to_child(element: Element) {
+fn move_attributes_to_child(element: Element, has_stylesheet: bool) {
     log::debug!("collapse_groups: move_attributes_to_child");
 
     let mut children = element.children_iter();
@@ -120,6 +125,9 @@ fn move_attributes_to_child(element: Element) {
         return;
     } else if is_node_with_filter(element) {
         log::debug!("collapse_groups: not moving attrs: filter");
+        return;
+    } else if will_styles_overwrite(element, first_child, has_stylesheet) {
+        log::debug!("collapse_groups: not moving attrs: style would override child's own");
         return;
     }
 
@@ -221,6 +229,80 @@ fn is_position_visually_unstable<'input, 'arena>(
     let is_node_clipping = has_attribute!(node, ClipPath | Mask);
     let is_child_transformed_group = is_element!(child, G) && has_attribute!(child, Transform);
     is_node_clipping || is_child_transformed_group
+}
+
+/// Whether the node's `style` attribute will overwrite presentation attributes of its child.
+fn will_styles_overwrite<'input, 'arena>(
+    node: Element<'input, 'arena>,
+    child: Element<'input, 'arena>,
+    has_stylesheet: bool,
+) -> bool {
+    let Some(style) = get_attribute!(node, Style) else {
+        return false;
+    };
+    if has_stylesheet {
+        return true;
+    }
+
+    let properties: Vec<_> = style
+        .declarations
+        .iter()
+        .chain(&style.important_declarations)
+        .flat_map(|property| expand_property(property.property_id()))
+        .collect();
+    let property_names: HashSet<_> = properties.iter().map(PropertyId::name).collect();
+    child
+        .attributes()
+        .into_iter()
+        .filter(|attr| is_prefix!(attr, SVG))
+        .flat_map(|attr| expand_property(PropertyId::from(attr.name())))
+        .any(|id| property_names.contains(id.name()))
+}
+
+/// Expands a property to include its longhands.
+fn expand_property(id: PropertyId<'_>) -> Vec<PropertyId<'_>> {
+    match id {
+        PropertyId::Font => {
+            let longhands = id.longhands().expect("`font` always has longhands");
+            let mut expansion = vec![
+                id,
+                PropertyId::Custom(
+                    lightningcss::properties::custom::CustomPropertyName::Unknown(
+                        "font-variant".into(),
+                    ),
+                ),
+                PropertyId::Custom(
+                    lightningcss::properties::custom::CustomPropertyName::Unknown(
+                        "font-size-adjust".into(),
+                    ),
+                ),
+                PropertyId::Custom(
+                    lightningcss::properties::custom::CustomPropertyName::Unknown(
+                        "font-kerning".into(),
+                    ),
+                ),
+            ];
+            expansion.extend(longhands);
+            expansion
+        }
+        PropertyId::Marker => {
+            debug_assert!(id.longhands().is_none());
+            vec![
+                id,
+                PropertyId::MarkerStart,
+                PropertyId::MarkerMid,
+                PropertyId::MarkerEnd,
+            ]
+        }
+        _ => {
+            if let Some(mut longhands) = id.longhands() {
+                longhands.push(id);
+                longhands
+            } else {
+                vec![id]
+            }
+        }
+    }
 }
 
 fn is_node_with_filter(node: Element) -> bool {
@@ -532,6 +614,53 @@ fn collapse_groups() -> anyhow::Result<()> {
     <!-- Should drop a property that doesn't stack when the child has its own -->
     <g flood-color="red">
         <path flood-color="blue" d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve group when its style sets a property the child sets as an attribute -->
+    <g style="fill:red">
+        <path fill="blue" d="..."/>
+    </g>
+    <g style="stroke:red !important">
+        <path stroke="blue" d="..."/>
+    </g>
+    <g style="font:12px serif">
+        <text font-size="10">x</text>
+    </g>
+    <g style="text-decoration-line:underline">
+        <text text-decoration="none">x</text>
+    </g>
+    <g style="marker:url(#a)">
+        <path marker-start="url(#b)" d="..."/>
+    </g>
+    <g style="font:12px serif">
+        <text font-variant="small-caps">x</text>
+    </g>
+    <g style="-webkit-transform:rotate(45deg)">
+        <path transform="translate(5)" d="..."/>
+    </g>
+    <!-- Should still move style the child doesn't set -->
+    <g style="fill:red">
+        <path stroke="blue" d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve group with style when a stylesheet may set the child's properties -->
+    <style>path{fill:blue}</style>
+    <g style="fill:red">
+        <path d="..."/>
     </g>
 </svg>"#
         )
