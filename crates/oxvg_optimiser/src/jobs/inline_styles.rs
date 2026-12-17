@@ -124,14 +124,13 @@ struct CollectMatchingSelectors<'a, 'o, 'input, 'arena> {
 #[derive(Debug)]
 struct SelectorMatches<'input, 'arena> {
     /// `None` when the elements it matches can't be found.
-    matches: Option<Vec<Element<'input, 'arena>>>,
+    matches: Option<HashSet<HashableElement<'input, 'arena>>>,
     /// The tokens to remove from the matching elements when inlining; `None` when the selector
     /// stays in the stylesheet.
     tokens: Option<Vec<Token<'input>>>,
     /// Every token of the selector, which stay on the elements when it stays.
     all_tokens: Vec<Token<'input>>,
     specificity: u32,
-    declarations: DeclarationBlock<'input>,
     /// The names of the properties the declarations set, with their parts (`properties`).
     properties: Vec<String>,
     /// The same for the important declarations.
@@ -446,7 +445,7 @@ impl SelectorMatches<'_, '_> {
                 other
                     .matches
                     .as_ref()
-                    .is_none_or(|other_matches| matches.iter().any(|m| other_matches.contains(m)))
+                    .is_none_or(|other_matches| !matches.is_disjoint(other_matches))
             })
     }
 }
@@ -514,7 +513,7 @@ impl<'input, 'arena> CollectMatchingSelectors<'_, '_, 'input, 'arena> {
                 self.root
                     .select(&selector_string)
                     .ok()
-                    .map(Iterator::collect::<Vec<_>>)
+                    .map(|matches| matches.map(HashableElement::new).collect::<HashSet<_>>())
             });
         let tokens = match &matches {
             _ if nested => {
@@ -541,7 +540,6 @@ impl<'input, 'arena> CollectMatchingSelectors<'_, '_, 'input, 'arena> {
             tokens,
             all_tokens,
             specificity: selector.specificity(),
-            declarations: declarations.clone(),
             properties: properties(&declarations.declarations),
             important_properties: properties(&declarations.important_declarations),
         }
@@ -590,10 +588,11 @@ impl<'input, 'arena> CollectMatchingSelectors<'_, '_, 'input, 'arena> {
         }
     }
 
+    #[allow(clippy::mutable_key_type)]
     fn is_selector_removable(
         &mut self,
         selector: &mut Selector<'input>,
-        matches: &[Element<'input, 'arena>],
+        matches: &HashSet<HashableElement<'input, 'arena>>,
     ) -> Option<Vec<Token<'input>>> {
         let options = self.find_removable_tokens.options;
         let use_any_pseudo = options.use_pseudos.first().is_some_and(|s| s == "*");
@@ -709,10 +708,10 @@ impl<'input> visitor::Visitor<'input> for CollectMatchingSelectors<'_, '_, 'inpu
             };
             for m in selector.matches.iter().flatten() {
                 self.find_removable_tokens.inlines.push(RemovedToken {
-                    element: *m,
+                    element: **m,
                     tokens: matching_tokens.clone(),
                     specificity: selector.specificity,
-                    declarations: selector.declarations.clone(),
+                    declarations: style.declarations.clone(),
                 });
             }
             false
