@@ -452,6 +452,8 @@ impl SelectorMatches<'_, '_> {
 
 /// The names of the properties set and their parts, without vendor prefixes: the longhands of a
 /// shorthand, with what `font` resets too, and the markers `marker` sets.
+// TODO: Return `Vec<PropertyId>` instead of allocating strings, once `PropertyId::with_prefix` is
+// public, see https://github.com/parcel-bundler/lightningcss/issues/1450
 fn properties(properties: &[Property<'_>]) -> Vec<String> {
     let mut names = Vec::new();
     for property in properties {
