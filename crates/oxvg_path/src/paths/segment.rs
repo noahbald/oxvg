@@ -120,12 +120,12 @@ impl Segment {
         self.data.push(data);
     }
 
-    /// Marks the segment as unclosed, equivalent to ending without `Z`.
+    /// Marks the segment as closed, equivalent to ending with `Z`.
     pub fn close(&mut self) {
         self.closed = true;
     }
 
-    /// Marks the segment as closed, equivalent to ending with `Z`.
+    /// Marks the segment as unclosed, equivalent to ending without `Z`.
     pub fn unclose(&mut self) {
         self.closed = false;
     }
@@ -194,7 +194,7 @@ pub struct IterStartCursorItem<T> {
     pub segment_start: Point,
     /// The start point for the current data item
     pub cursor: Point,
-    /// The data item. If the item is `None` then this item represents a standalone `M` segment
+    /// The data item. If the item is `None` then this item represents a standalone `M` (or `M Z`) segment
     pub data: Option<T>,
     /// The proceeding data item.
     pub next: Option<T>,
@@ -249,7 +249,7 @@ impl<'a> Iterator for IterStartCursor<'a> {
                     data: None,
                     next: None,
                     command: 0,
-                    close: false,
+                    close: segment.closed,
                 });
             }
             self.segment += 1;
@@ -264,8 +264,8 @@ impl IterStartCursorMut<'_> {
                 self.cursor = segment.start;
             }
             let segment_start = segment.start;
-            let close = segment.closed && self.command == segment.data.len() - 1;
             if self.command < segment.data.len() {
+                let close = segment.closed && self.command == segment.data.len() - 1;
                 let (left, right) = segment.data.split_at_mut(self.command + 1);
                 let data = left.last_mut().unwrap();
                 let command = self.command;
@@ -288,7 +288,7 @@ impl IterStartCursorMut<'_> {
                     data: None,
                     next: None,
                     command: 0,
-                    close: false,
+                    close: segment.closed,
                 });
             }
             self.segment += 1;
