@@ -10,13 +10,40 @@ use crate::{
     paths::segment::{Data, IterStartCursorItem, Path, Segment},
 };
 
+/// The control point a following smooth command may reflect, with the kind of
+/// curve it belongs to: `S` reflects only a cubic's last control point, `T`
+/// only a quadratic's. After any other command, theirs is the current point.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Control {
+    Cubic(Point),
+    Quadratic(Point),
+}
+
+impl Control {
+    /// The control point `S` reflects after `control`.
+    fn cubic(control: Option<Self>) -> Option<Point> {
+        match control {
+            Some(Self::Cubic(point)) => Some(point),
+            _ => None,
+        }
+    }
+
+    /// The control point `T` reflects after `control`.
+    fn quadratic(control: Option<Self>) -> Option<Point> {
+        match control {
+            Some(Self::Quadratic(point)) => Some(point),
+            _ => None,
+        }
+    }
+}
+
 impl Data {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn take(
         command: &command::Data,
         start: &mut Point,
         cursor: &mut Point,
-        control: &mut Option<Point>,
+        control: &mut Option<Control>,
         z_end: &mut bool,
     ) -> Option<Self> {
         let last_control = control.take();
@@ -60,7 +87,7 @@ impl Data {
                 let end_control = *cursor + Point::new(a[2], a[3]);
                 let end_point = *cursor + Point::new(a[4], a[5]);
 
-                *control = Some(end_control);
+                *control = Some(Control::Cubic(end_control));
                 *cursor = end_point;
                 Some(Self::CurveTo(Curve::new(
                     start_control,
@@ -72,14 +99,14 @@ impl Data {
                 let end_control = Point::new(a[2], a[3]);
                 let end_point = Point::new(a[4], a[5]);
 
-                *control = Some(end_control);
+                *control = Some(Control::Cubic(end_control));
                 *cursor = end_point;
                 Some(Data::CurveTo(Curve::from(*a)))
             }
             command::Data::QuadraticBezierBy(a) => {
                 let quad_control = *cursor + Point::new(a[0], a[1]);
                 let end = *cursor + Point::new(a[2], a[3]);
-                *control = Some(quad_control);
+                *control = Some(Control::Quadratic(quad_control));
 
                 let start = *cursor;
                 *cursor = end;
@@ -88,60 +115,48 @@ impl Data {
             command::Data::QuadraticBezierTo(a) => {
                 let quad_control = Point::new(a[0], a[1]);
                 let end = Point::new(a[2], a[3]);
-                *control = Some(quad_control);
+                *control = Some(Control::Quadratic(quad_control));
 
                 let start = *cursor;
                 *cursor = end;
                 Some(Data::CurveTo(Curve::new_quad(quad_control, start, end)))
             }
             command::Data::SmoothBezierBy(a) => {
-                let start_control = if let Some(prev_cp) = last_control {
-                    prev_cp.reflect(*cursor)
-                } else {
-                    *cursor
-                };
+                let start_control =
+                    Control::cubic(last_control).map_or(*cursor, |c| c.reflect(*cursor));
                 let end_control = *cursor + Point::new(a[0], a[1]);
                 let end = *cursor + Point::new(a[2], a[3]);
 
-                *control = Some(end_control);
+                *control = Some(Control::Cubic(end_control));
                 *cursor = end;
                 Some(Data::CurveTo(Curve::new(start_control, end_control, end)))
             }
             command::Data::SmoothBezierTo(a) => {
-                let start_control = if let Some(prev_cp) = last_control {
-                    prev_cp.reflect(*cursor)
-                } else {
-                    *cursor
-                };
+                let start_control =
+                    Control::cubic(last_control).map_or(*cursor, |c| c.reflect(*cursor));
                 let end_control = Point::new(a[0], a[1]);
                 let end = Point::new(a[2], a[3]);
 
-                *control = Some(end_control);
+                *control = Some(Control::Cubic(end_control));
                 *cursor = end;
                 Some(Data::CurveTo(Curve::new(start_control, end_control, end)))
             }
             command::Data::SmoothQuadraticBezierBy(a) => {
-                let start_control = if let Some(prev_cp) = last_control {
-                    prev_cp.reflect(*cursor)
-                } else {
-                    *cursor
-                };
+                let start_control =
+                    Control::quadratic(last_control).map_or(*cursor, |c| c.reflect(*cursor));
                 let end = *cursor + Point::from(*a);
 
-                *control = Some(start_control);
+                *control = Some(Control::Quadratic(start_control));
                 let start = *cursor;
                 *cursor = end;
                 Some(Data::CurveTo(Curve::new_quad(start_control, start, end)))
             }
             command::Data::SmoothQuadraticBezierTo(a) => {
-                let start_control = if let Some(prev_cp) = last_control {
-                    prev_cp.reflect(*cursor)
-                } else {
-                    *cursor
-                };
+                let start_control =
+                    Control::quadratic(last_control).map_or(*cursor, |c| c.reflect(*cursor));
                 let end = Point::from(*a);
 
-                *control = Some(start_control);
+                *control = Some(Control::Quadratic(start_control));
                 let start = *cursor;
                 *cursor = end;
                 Some(Data::CurveTo(Curve::new_quad(start_control, start, end)))
@@ -195,10 +210,12 @@ impl Segment {
                 break;
             }
         }
-        if result.data.is_empty() {
-            return result;
-        }
         if z_end {
+            // A `Z` right after another one closes nothing
+            while iterator
+                .next_if(|command| matches!(command.as_explicit(), command::Data::ClosePath))
+                .is_some()
+            {}
             *cursor = result.start;
             result.closed = true;
             // A move right after `Z` starts the next segment: it sets `start` and `cursor`
@@ -207,6 +224,9 @@ impl Segment {
             }) {
                 Data::take(command, start, cursor, &mut control, &mut z_end);
             }
+            return result;
+        }
+        if result.data.is_empty() {
             return result;
         }
 
@@ -273,11 +293,15 @@ impl Path {
             close,
         } in self.iter_start_cursor()
         {
-            let control = last_control.take();
+            // A subpath's first curve has no previous control point.
+            let control = last_control.take().filter(|_| command > 0);
             let Some(data) = data else {
                 let mut m = command::Data::MoveTo(start.into());
                 m.round(precision);
                 commands.push(m);
+                if close {
+                    commands.push(command::Data::ClosePath);
+                }
                 continue;
             };
             let is_start = command == 0;
@@ -292,6 +316,7 @@ impl Path {
                     *to,
                     implicit.as_ref(),
                     precision,
+                    close,
                 ),
                 Data::ArcTo(arc) => Self::to_svg_arc(
                     previous,
@@ -351,9 +376,12 @@ impl Path {
         to: Point,
         implicit: Option<&ID>,
         precision: TolerancePrecision,
+        close: bool,
     ) -> command::Data {
         let by = to - start;
-        if start == to {
+        // A line of length zero is the `Z` that closes its segment only as the
+        // segment's last command; elsewhere `Z` would move the current point.
+        if start == to && close {
             command::Data::ClosePath
         } else if precision.round(to.x) == precision.round(start.x) {
             let v_to = command::Data::VerticalLineTo([to.y]);
@@ -375,14 +403,14 @@ impl Path {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn to_svg_curve(
         previous: Option<&command::Data>,
-        control: Option<Point>,
+        control: Option<Control>,
         start: Point,
         curve: &Curve,
         next: Option<&Data>,
         implicit: Option<&ID>,
         tolerance_squared: ToleranceSquared,
         precision: TolerancePrecision,
-    ) -> (command::Data, Option<Point>) {
+    ) -> (command::Data, Option<Control>) {
         let start_control = curve.start_control;
         let end_control = curve.end_control;
         let to = curve.end_point;
@@ -390,8 +418,10 @@ impl Path {
 
         let mut candidates = Vec::with_capacity(4);
 
-        let (_, smooth_bezier, quadratic_bezier, smooth_quadratic_bezier) =
-            curve.types(start, control, tolerance_squared);
+        let smooth_bezier = curve.smooth_bezier(start, Control::cubic(control), tolerance_squared);
+        let quadratic_control = Control::quadratic(control);
+        let (_, _, quadratic_bezier, smooth_quadratic_bezier) =
+            curve.types(start, quadratic_control, tolerance_squared);
         if let Some(SmoothBezierTo {
             end_control,
             end_point: _,
@@ -473,13 +503,13 @@ impl Path {
         let result = compactest_vec(previous, candidates, implicit, precision);
         let control = match result.id().as_explicit() {
             ID::QuadraticBezierTo | ID::QuadraticBezierBy => {
-                quadratic_bezier.map(|q| q.quad_control)
+                quadratic_bezier.map(|q| Control::Quadratic(q.quad_control))
             }
             ID::SmoothQuadraticBezierTo | ID::SmoothQuadraticBezierBy => {
-                control.map(|c| c.reflect(start))
+                quadratic_control.map(|c| Control::Quadratic(c.reflect(start)))
             }
             ID::CubicBezierTo | ID::CubicBezierBy | ID::SmoothBezierBy | ID::SmoothBezierTo => {
-                Some(quadratic_bezier.map_or(end_control, |q| q.quad_control))
+                Some(Control::Cubic(end_control))
             }
             _ => None,
         };
@@ -661,6 +691,30 @@ mod test {
     }
 
     #[test]
+    fn zero_length_line() {
+        // A line of length zero stays a line: `Z` would move the current point
+        // back to the subpath's start and shift everything after it.
+        let tolerance = Tolerance::default();
+        let write = |source: &str| {
+            let path = crate::Path::parse_string(source).unwrap();
+            Path::from_svg(&path, &tolerance)
+                .to_svg(&tolerance, true)
+                .to_string()
+        };
+        for (source, expected) in [
+            ("M0 0L8 10L8 10Q0-2 10 7", "m0 0 8 10v0Q0-2 10 7"),
+            ("M0 0L5 5L5 5", "m0 0 5 5v0"),
+            ("M0 0L0 0L5 5", "M0 0v0l5 5"),
+            // As the last command of a closed segment, it is that segment's `Z`.
+            ("M0 0L5 0L5 5L5 5Z", "M0 0h5v5Z"),
+        ] {
+            let once = write(source);
+            assert_eq!(once, expected, "{source}");
+            assert_eq!(write(&once), once, "{source}");
+        }
+    }
+
+    #[test]
     fn open_segment_ending_where_the_next_starts() {
         // The first segment ends at (6, 6), where the second starts, but it
         // started at (2, 2), so it's still open.
@@ -757,6 +811,41 @@ mod test {
     }
 
     #[test]
+    fn closed_segment_of_a_single_point() {
+        // `M8 8z` has no data, but it's still closed: with round or square
+        // caps it's drawn as a dot.
+        let source = "M2 2h4M8 8z";
+        let path = crate::Path::parse_string(source).unwrap();
+        let tolerance = Tolerance::default();
+        let path = Path::from_svg(&path, &tolerance);
+
+        assert_eq!(
+            path.0.iter().map(Segment::closed).collect::<Vec<_>>(),
+            vec![false, true]
+        );
+
+        let path = path.to_svg(&tolerance, true);
+        assert_eq!(path.to_string().as_str(), "M2 2h4M8 8Z");
+    }
+
+    #[test]
+    fn close_after_close() {
+        // A second `Z` right after the first closes nothing.
+        let source = "M4 4v4zz";
+        let path = crate::Path::parse_string(source).unwrap();
+        let tolerance = Tolerance::default();
+        let path = Path::from_svg(&path, &tolerance);
+
+        assert_eq!(
+            path.0.iter().map(Segment::closed).collect::<Vec<_>>(),
+            vec![true]
+        );
+
+        let path = path.to_svg(&tolerance, true);
+        assert_eq!(path.to_string().as_str(), "M4 4v4Z");
+    }
+
+    #[test]
     fn cubic_curves() {
         let source = "m10 90c20 0 15-80 40-80s20 80 40 80";
         let path = crate::Path::parse_string(source).unwrap();
@@ -779,6 +868,73 @@ mod test {
         assert_eq!(
             path.to_string().as_str(),
             "M10 50q15-25 30 0t30 0 30 0 30 0 30 0 30 0"
+        );
+    }
+
+    #[test]
+    fn quadratic_curve_after_cubic() {
+        // The quadratic's control point (-6, -15) reflects the cubic's last
+        // one, but `T` reflects only a quadratic's: after a cubic it would
+        // start at the current point and draw a straight line.
+        let source = "M0 0S-6-6-6-10.5C-6-13.5-5-16.5-3-19.5";
+        let path = crate::Path::parse_string(source).unwrap();
+        let tolerance = Tolerance::default();
+        let path = Path::from_svg(&path, &tolerance);
+        let path = path.to_svg(&tolerance, true);
+        assert_eq!(path.to_string().as_str(), "M0 0s-6-6-6-10.5q0-4.5 3-9");
+    }
+
+    #[test]
+    fn cubic_curve_after_quadratic() {
+        // The cubic's first control point (30, -10) reflects the quadratic's,
+        // but `S` reflects only a cubic's: after a quadratic it would start
+        // at the current point.
+        let source = "M0 0Q10 10 20 0C30-10 45-5 50 0";
+        let path = crate::Path::parse_string(source).unwrap();
+        let tolerance = Tolerance::default();
+        let path = Path::from_svg(&path, &tolerance);
+        let path = path.to_svg(&tolerance, true);
+        assert_eq!(path.to_string().as_str(), "M0 0q10 10 20 0c10-10 25-5 30 0");
+    }
+
+    /// The path written once and then written again from what was written.
+    fn written_twice(source: &str) -> (String, String) {
+        let tolerance = Tolerance::default();
+        let write = |source: &str| {
+            let path = crate::Path::parse_string(source).unwrap();
+            Path::from_svg(&path, &tolerance)
+                .to_svg(&tolerance, true)
+                .to_string()
+        };
+        let once = write(source);
+        let twice = write(&once);
+        (once, twice)
+    }
+
+    #[test]
+    fn smooth_curve_after_other_kind_reads_back() {
+        // `S` after a quadratic and `T` after a cubic start at the current
+        // point when read as well, so a second pass writes the same.
+        for source in [
+            "M0 0Q10 0 3 0C3 0 4 8-9 8",
+            "M0 0Q10 10 20 0T40 0C40 0 50 10 60 0",
+            "M0 0C0-5 5-5 5 0Q5 0 10 0",
+        ] {
+            let (once, twice) = written_twice(source);
+            assert_eq!(once, twice, "{source}");
+        }
+        assert_eq!(
+            written_twice("M0 0Q10 0 3 0C3 0 4 8-9 8").0,
+            "M0 0q10 0 3 0S4 8-9 8"
+        );
+    }
+
+    #[test]
+    fn smooth_curve_starting_a_subpath() {
+        // A subpath's first curve reflects no control point of the one before.
+        assert_eq!(
+            written_twice("M0 0Q7-4 3-7ZQ-7 4 9-5T3 10").0,
+            "M0 0q7-4 3-7ZM0 0q-7 4 9-5T3 10"
         );
     }
 
