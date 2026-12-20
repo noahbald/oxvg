@@ -5,9 +5,7 @@ use std::{
 };
 
 use crate::{
-    geometry::{
-        Curve, Point, Quadrant, Tolerance, TolerancePrecision, ToleranceSquared, ellipses::Ellipses,
-    },
+    geometry::{Curve, Point, Tolerance, TolerancePrecision, ToleranceSquared, ellipses::Ellipses},
     math::{self, radius_factor},
 };
 
@@ -621,17 +619,16 @@ impl Arc {
     ) -> [f64; 7] {
         let end = self.end_point();
         let mut radii = self.radii();
-        let lambda = self.radius_factor();
-        let limit = self.radii() * lambda.sqrt();
-        if (self.radius_factor() > 1.0)
-            || ((self.radii() * lambda.sqrt()).distance_squared(self.radii()) < *tolerance_squared)
-        {
-            let denom = math::euclid_gcd_lossy(radii.x, radii.y, tolerance, precision);
-            let mut simple = radii / denom;
-            while (simple - limit).quadrant() == Quadrant::A {
-                simple /= 2.0;
+        // Readers scale radii too short for the chord up to a semicircle, so
+        // short ones do where that moves the center less than rounding would
+        let moved = radii.len() * (self.sweep_angle() / 2.0).cos();
+        let rounding = radii.distance(radii.map(|radius| precision.round(radius)));
+        if moved * moved < *tolerance_squared + rounding * radii.len() {
+            let mut scale = math::euclid_gcd_lossy(radii.x, radii.y, tolerance, precision).recip();
+            while scale >= 1.0 {
+                scale /= 2.0;
             }
-            radii = simple;
+            radii *= scale;
         }
         [
             radii.x,

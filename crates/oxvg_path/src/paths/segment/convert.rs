@@ -845,6 +845,32 @@ mod test {
     }
 
     #[test]
+    fn arc_radii() {
+        for (source, expected) in [
+            // A semicircle, and radii too short for the chord
+            ("M0 0a8.5 8.5 0 0 1 17 0", "M0 0a1 1 0 0 1 17 0"),
+            ("M0 0a2 4 0 0 1 17 0", "M0 0a1 2 0 0 1 17 0"),
+            // A little over a semicircle, with radii that stay exact
+            (
+                "M18.092 6.071a8.5 8.5 0 1 0-12.02 12.021",
+                "M18.092 6.071a8.5 8.5 0 1 0-12.02 12.021",
+            ),
+            (
+                "M0 0A100.0004 5 0 0 1 199.86 0",
+                "M0 0a100 5 0 0 1 199.86 0",
+            ),
+            // Radii and a chord that round to zero
+            (
+                "M58.85 13.24A8.6e-05 8.6e-05 0 1 1 58.85000000000001 13.24",
+                "M58.85 13.24a0 0 0 1 1 .001 0Z",
+            ),
+            ("M1 1a.0004.0004 0 0 1 .0008 0", "M1 1a0 0 0 0 1 .001 0Z"),
+        ] {
+            assert_eq!(written_twice(source).0, expected);
+        }
+    }
+
+    #[test]
     fn curve_to_arc() {
         let source = "M0 0L0 0c2.761 0 5 2.239 5 5";
         let path = crate::Path::parse_string(source).unwrap();
