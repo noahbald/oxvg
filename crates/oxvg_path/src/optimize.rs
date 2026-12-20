@@ -136,7 +136,7 @@ impl Path {
     /// ```
     #[must_use]
     pub fn optimize(&self, options: Options, tolerance: &Tolerance) -> Path {
-        let mut segments = segment::Path::from_svg(self, tolerance);
+        let mut segments = segment::Path::from_svg(self);
 
         if options.contains(Options::CloseReturningSegments) {
             segments.close_returning_segments(tolerance);
