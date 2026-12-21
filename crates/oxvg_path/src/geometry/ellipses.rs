@@ -134,6 +134,17 @@ impl Ellipses {
         {
             return None;
         }
+        // A curve that turns around may lie on a large circle, but goes further than the arc
+        // from its start to its end
+        let chord = curve.end_point - start;
+        let slack = 5.0 * tolerance.positional * chord.dot(chord);
+        let range = -slack..=chord.dot(chord) + slack;
+        if [curve.start_control, curve.end_control]
+            .into_iter()
+            .any(|control| !range.contains(&(control - start).dot(chord)))
+        {
+            return None;
+        }
         // Find circumcircle
         let middle = curve.point_at_from(start, 0.5);
         let end = curve.end_point;
