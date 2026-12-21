@@ -669,10 +669,14 @@ fn convert_path_data_return_to_start() -> anyhow::Result<()> {
     <path d="M2 2L6 2L6 6L2 2" stroke="none"/>
     <path d="M2 2L6 2L6 6L2 2" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M2 2L6 2L6 6L2 2.0004" stroke="none"/>
+    <path d="M2 2L6 2L6 6L2 2.0004" stroke-linecap="round" stroke-linejoin="round"/>
     <!-- and not where it doesn't -->
     <path d="M2 2L6 2L6 6L2 2" stroke-linecap="round"/>
     <path d="M2 2L6 2L6 6L2 2" stroke="none" marker-start="url(#a)"/>
     <path d="M2 2L6 2L6 6L2 2" stroke="none" marker-end="url(#a)"/>
+    <path d="M2 2L6 2L6 6L2 2" stroke="none" marker-mid="url(#a)"/>
+    <!-- a line near the start isn't moved where the source closes with `Z` -->
+    <path d="M2 2L6 2L6 6L2 2.0004Z" stroke-linecap="round" marker-mid="url(#a)"/>
 </svg>"#
         ),
     )?);

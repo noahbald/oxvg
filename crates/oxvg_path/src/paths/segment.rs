@@ -158,13 +158,18 @@ impl Segment {
 }
 
 impl Path {
-    /// Closes unclosed segments that end where they start.
+    /// Closes unclosed segments that end where they start. A line that ends
+    /// within tolerance of the start then ends at it, so `to_svg` can write it as `Z`.
     pub fn close_returning_segments(&mut self, tolerance: &Tolerance) {
         let tolerance_squared = tolerance.square();
         for segment in self.0.iter_mut().filter(|s| !s.closed) {
-            segment.closed = segment.data.last().is_some_and(|last| {
-                last.end_point().distance_squared(segment.start) < *tolerance_squared
-            });
+            let Some(last) = segment.data.last_mut() else {
+                continue;
+            };
+            segment.closed = last.end_point().distance_squared(segment.start) < *tolerance_squared;
+            if let (true, Data::LineTo(to)) = (segment.closed, last) {
+                *to = segment.start;
+            }
         }
     }
 
