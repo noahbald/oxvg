@@ -1,0 +1,21 @@
+---
+source: crates/oxvg_optimiser/src/jobs/collapse_groups.rs
+expression: "test_config(r#\"{ \"collapseGroups\": true }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- Should preserve group when a stylesheet sets what applies on top of the child's own -->\n    <style>\n        .a{opacity:.5}\n        .b{animation:spin 1s infinite}\n        .c{text-decoration-line:overline}\n        @keyframes spin{to{transform:rotate(360deg)}}\n    </style>\n    <g opacity=\".5\">\n        <path class=\"a\" d=\"...\"/>\n    </g>\n    <g transform=\"translate(5)\">\n        <path class=\"b\" d=\"...\"/>\n    </g>\n    <g text-decoration=\"underline\">\n        <text class=\"c\">x</text>\n    </g>\n    <!-- Should still move what no rule sets -->\n    <g display=\"none\">\n        <path class=\"a\" d=\"...\"/>\n    </g>\n</svg>\"#))?"
+---
+<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve group when a stylesheet sets what applies on top of the child's own -->
+    <style>
+        .a{opacity:.5}.b{animation:1s infinite spin}.c{text-decoration-line:overline}@keyframes spin{to{transform:rotate(360deg)}}
+    </style>
+    <g opacity=".5">
+        <path class="a" d=""/>
+    </g>
+    <g transform="translate(5)">
+        <path class="b" d=""/>
+    </g>
+    <g text-decoration="underline">
+        <text class="c">x</text>
+    </g>
+    <!-- Should still move what no rule sets -->
+    <path class="a" d="" display="none"/>
+</svg>
