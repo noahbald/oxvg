@@ -331,14 +331,22 @@ impl Path {
                             current.set_end_point_memo(end_point);
                             *previous = current;
                         }
-                        if previous.sweep_angle().abs() > 2.0 * PI - tolerance.angular
+                        // The ends of an arc that is nearly a full circle are so close that
+                        // rounding them would move its center, so it's written as two
+                        let sweep = previous.sweep_angle();
+                        if sweep.abs() > 2.0 * PI - tolerance.angular * 100.0
                             || previous.end_point() == start
                         {
-                            let delta = PI.copysign(previous.sweep_angle());
+                            let delta = PI.copysign(sweep);
                             previous.set_sweep_angle(delta);
                             let mut next = previous.clone();
                             next.set_start_angle(previous.start_angle() + delta);
-                            next.set_sweep_angle(delta);
+                            // What is left of the arc: the other half, or less with a gap
+                            if (sweep.abs() - 2.0 * PI).abs() > tolerance.angular {
+                                next.set_sweep_angle(sweep - delta);
+                            } else {
+                                next.set_sweep_angle(delta);
+                            }
                             next.set_end_point_memo(current.end_point());
                             previous.set_end_point_memo(previous.end_point());
                             start = previous.end_point();

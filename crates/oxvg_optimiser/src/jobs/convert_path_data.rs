@@ -610,6 +610,31 @@ fn convert_path_data_open_segments() -> anyhow::Result<()> {
 }
 
 #[test]
+fn convert_path_data_join_arcs() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertPathData": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+    <!-- an arc and its way back aren't a full circle -->
+    <path d="M10 10a20 20 0 0 1 14 6a20 20 0 0 0-14-6Z"/>
+    <path d="M124.6 126.2c-.4-1.2-.6-2.5-.7-3.8c.1 1.3.3 2.6.7 3.8Z"/>
+    <!-- two halves of a circle stay two when it doesn't quite end at its start -->
+    <path d="M12 5a1 1 0 1 1 0 2.001 1 1 0 0 1 0-2Z"/>
+    <path d="M61.823 54.048A30 30 0 0 1 107.178 14.797A30 30 0 1 1 62.014 54.278"/>
+    <!-- or goes on past it -->
+    <path d="M50 20A30 30 0 1 1 20 50A30 30 0 0 1 52 20.067"/>
+    <!-- parts of a circle in the same direction are joined -->
+    <path d="M10 10a5 5 0 0 1 5 5a5 5 0 0 1-5 5"/>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
 fn convert_path_data_single_point_segments() -> anyhow::Result<()> {
     use crate::test_config;
 

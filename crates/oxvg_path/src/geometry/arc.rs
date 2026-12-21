@@ -511,6 +511,11 @@ impl Arc {
         tolerance: &Tolerance,
         tolerance_squared: ToleranceSquared,
     ) -> bool {
+        // An arc that goes back over the other one doesn't continue it
+        if self.sweep_angle().signum() != other.sweep_angle().signum() {
+            return false;
+        }
+
         let self_chord_sq = self.start_point().distance_squared(self.end_point());
         let other_chord_sq = other.start_point().distance_squared(other.end_point());
 
