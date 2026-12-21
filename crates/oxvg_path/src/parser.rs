@@ -224,6 +224,12 @@ fn test_path_parse() {
     // Should parse minified
     insta::assert_snapshot!(Path::parse_string("M10 50C1 2 3 4 5 6.5.1.2.3.4.5-5.176e-7").unwrap());
 
+    // Should parse numbers that start with a point right after an exponent
+    assert_eq!(
+        Path::parse_string("M1e1.5 2e-1.5").unwrap(),
+        Path::parse_string("M10 .5L.2 .5").unwrap()
+    );
+
     // Should error when command isn't given
     assert!(Path::parse_string("0,0").is_err());
 
