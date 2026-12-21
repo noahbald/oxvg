@@ -480,7 +480,7 @@ mod test {
             svg::command::Data::ArcTo([4.0, 4.0, 0.0, 0.0, 0.0, 0.2, -7.3]),
         ]);
 
-        let mut path = Path::from_svg(&svg_path, &Tolerance::default());
+        let mut path = Path::from_svg(&svg_path);
         path.simplify(Options::JoinNodes, &Tolerance::default());
 
         assert_eq!(
@@ -498,7 +498,7 @@ mod test {
             svg::command::Data::ArcBy([4.0, 4.0, 0.0, 0.0, 0.0, -1.5e-6, -5e-6]),
         ]);
 
-        let mut path = Path::from_svg(&svg_path, &Tolerance::default());
+        let mut path = Path::from_svg(&svg_path);
         path.simplify(Options::JoinNodes, &Tolerance::default());
 
         assert_eq!(
@@ -516,7 +516,7 @@ mod test {
             svg::command::Data::ArcBy([0.478, 0.478, 0.0, 0.0, 0.0, -0.024, 0.147]),
         ]);
 
-        let mut path = Path::from_svg(&svg_path, &Tolerance::default());
+        let mut path = Path::from_svg(&svg_path);
         path.simplify(Options::JoinNodes, &Tolerance::default());
 
         assert_eq!(
@@ -534,7 +534,7 @@ mod test {
             svg::command::Data::ArcBy([1.0e3, 1.0e3, 0.0, 0.0, 0.0, -6e-6, -5e-6]),
         ]);
 
-        let mut path = Path::from_svg(&svg_path, &Tolerance::default());
+        let mut path = Path::from_svg(&svg_path);
         path.simplify(Options::JoinNodes, &Tolerance::default());
 
         assert_eq!(
@@ -553,7 +553,7 @@ mod test {
             svg::command::Data::CubicBezierBy([0.048, 0.04, 0.08, 0.063, 0.08, 0.063]),
         ]);
 
-        let mut path = Path::from_svg(&svg_path, &Tolerance::default());
+        let mut path = Path::from_svg(&svg_path);
         path.simplify(
             Options::JoinNodes | Options::ArcCurves | Options::SmartArcRounding,
             &Tolerance::default(),
@@ -587,7 +587,7 @@ mod test {
             ]),
         ]);
 
-        let mut path = Path::from_svg(&svg_path, &Tolerance::default());
+        let mut path = Path::from_svg(&svg_path);
         path.simplify(
             Options::JoinNodes | Options::ArcCurves | Options::SmartArcRounding,
             &Tolerance::default(),
