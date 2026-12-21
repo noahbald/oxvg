@@ -1,6 +1,6 @@
 {
 	"name": "correctness",
-	"version": "0.0.10",
+	"version": "0.0.11",
 	"description": "",
 	"main": "index.js",
 	"deprecated": "use `oxvg visual-reression` command instead.",
