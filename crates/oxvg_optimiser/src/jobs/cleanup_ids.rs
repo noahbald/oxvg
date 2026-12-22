@@ -32,7 +32,6 @@ struct GeneratedId {
 struct RefRename<'input, 'arena> {
     element_ref: Element<'input, 'arena>,
     name: AttrId<'input>,
-    referenced_id: String,
 }
 
 #[derive(Debug, Clone)]
@@ -146,11 +145,17 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_, 'input, 'arena> {
         let mut generated_id = self.generated_id.borrow_mut();
         let mut track_reference = |reference: &str, attr: &AttrId<'input>| {
             if self.replaceable_ids.contains(reference) {
-                ref_renames.push(RefRename {
-                    element_ref: element,
-                    name: attr.clone(),
-                    referenced_id: reference.to_string(),
-                });
+                // An attribute is renamed once, with all of its references: a new id may be the
+                // same as the old id of another one
+                if ref_renames
+                    .last()
+                    .is_none_or(|last| last.element_ref != element || last.name != *attr)
+                {
+                    ref_renames.push(RefRename {
+                        element_ref: element,
+                        name: attr.clone(),
+                    });
+                }
             } else {
                 generated_id.insert_prevent_collision(reference.to_string());
             }
@@ -187,34 +192,22 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_, 'input, 'arena> {
         let mut minified_ids = BTreeMap::new();
         let mut used_ids = HashSet::new();
         let mut generated_id = self.generated_id.borrow_mut();
-        for RefRename {
-            element_ref,
-            name,
-            referenced_id,
-        } in &*self.ref_renames.borrow()
-        {
-            if !self.replaceable_ids.contains(referenced_id) {
-                continue;
-            }
+        for RefRename { element_ref, name } in &*self.ref_renames.borrow() {
             let element = element_ref;
             let Some(mut attr) = element.get_attribute_node_mut(name) else {
                 log::debug!("CleanupIds::breakdown: {name:?} attribute missing");
                 continue;
             };
-            let mut value = attr.value_mut();
-            value.visit_url(|reference| {
-                if !reference.starts_with('#') {
-                    return;
-                }
-                if &reference[1..] != referenced_id && urlencoding::decode(&reference[1..]).ok().is_none_or(|reference| &*reference != referenced_id) {
-                    return;
+            let mut rename = |referenced_id: &str| {
+                if !self.replaceable_ids.contains(referenced_id) {
+                    return None;
                 }
                 let minified_id = minified_ids
                     .get(referenced_id)
                     .unwrap_or(&generated_id.current)
                     .clone();
                 let is_new = minified_ids
-                    .insert(referenced_id.clone(), minified_id.clone())
+                    .insert(referenced_id.to_string(), minified_id.clone())
                     .is_none();
                 if is_new {
                     generated_id.next();
@@ -222,42 +215,35 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_, 'input, 'arena> {
                 if !is_attribute!(name, Id) {
                     used_ids.insert(minified_id.clone());
                 }
-                if self.options.minify {
-                    log::debug!(
-                        "CleanupIds::breakdown: updating url reference: {name:?}({referenced_id}) <-> {minified_id}"
-                    );
-                    let minified_id = format!("#{minified_id}");
-                    match reference {
-                        Reference::Atom(str) => *str = minified_id.into(),
-                        Reference::Css(str) => *str = minified_id.into(),
-                    }
+                log::debug!(
+                    "CleanupIds::breakdown: updating reference: {name:?}({referenced_id}) <-> {minified_id}"
+                );
+                self.options.minify.then_some(minified_id)
+            };
+            let mut value = attr.value_mut();
+            value.visit_url(|reference| {
+                let Some(referenced_id) = reference.strip_prefix('#') else {
+                    return;
+                };
+                let minified_id = match urlencoding::decode(referenced_id) {
+                    Ok(referenced_id) => rename(&referenced_id),
+                    Err(_) => rename(referenced_id),
+                };
+                let Some(minified_id) = minified_id.map(|id| format!("#{id}")) else {
+                    return;
+                };
+                match reference {
+                    Reference::Atom(str) => *str = minified_id.into(),
+                    Reference::Css(str) => *str = minified_id.into(),
                 }
             });
             value.visit_id(|reference| {
-                if &*reference != referenced_id {
+                let Some(minified_id) = rename(&reference) else {
                     return;
-                }
-                let minified_id = minified_ids
-                    .get(referenced_id)
-                    .unwrap_or(&generated_id.current)
-                    .clone();
-                let is_new = minified_ids
-                    .insert(referenced_id.clone(), minified_id.clone())
-                    .is_none();
-                if is_new {
-                    generated_id.next();
-                }
-                if !is_attribute!(name, Id) {
-                    used_ids.insert(minified_id.clone());
-                }
-                if self.options.minify {
-                    log::debug!(
-                        "CleanupIds::breakdown: updating id reference: {name:?}({referenced_id}) <-> {minified_id}"
-                    );
-                    match reference {
-                        Reference::Atom(str) => *str = minified_id.into(),
-                        Reference::Css(str) => *str = minified_id.into(),
-                    }
+                };
+                match reference {
+                    Reference::Atom(str) => *str = minified_id.into(),
+                    Reference::Css(str) => *str = minified_id.into(),
                 }
             });
         }
@@ -1133,6 +1119,27 @@ fn cleanup_ids_external_references() -> anyhow::Result<()> {
     <rect fill="url(#referenced)"/>
 </svg>"#,
         external_references: ["external"],
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn cleanup_ids_swapped() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "cleanupIds": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- a new id may be the old id of another reference in the same attribute -->
+    <defs>
+        <linearGradient id="b"/>
+        <linearGradient id="a"/>
+    </defs>
+    <path style="fill:url(#b);stroke:url(#a)" d="M0 0h9v9z"/>
+</svg>"#
+        ),
     )?);
 
     Ok(())
