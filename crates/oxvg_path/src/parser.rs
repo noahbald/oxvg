@@ -250,6 +250,16 @@ fn test_path_parse() {
         Path::parse_string("M0 0h9z").unwrap()
     );
 
+    // Should keep what comes before a comma that ends the path, or before an error
+    for (path, kept) in [("M0 0L10 10,", "M0 0L10 10"), ("M0 0h9z5", "M0 0h9z")] {
+        let mut result = Path(vec![]);
+        let _ = result.parse_extend(&mut oxvg_parse::Parser::new(path), false);
+        assert_eq!(result, Path::parse_string(kept).unwrap());
+    }
+
+    // Should error at a flag that isn't one
+    assert!(Path::parse_string("M0 0a1 1 0é").is_err());
+
     // Parse arc with decimals as separators
     insta::assert_snapshot!(Path::parse_string("m-0,1a20.8 20.8 0 0 0 5.2.6").unwrap());
 
