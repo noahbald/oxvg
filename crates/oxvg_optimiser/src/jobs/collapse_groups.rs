@@ -184,7 +184,7 @@ fn move_attributes_to_child<'input, 'arena>(
         return;
     }
 
-    if is_group_identifiable(element, first_child) {
+    if has_attribute!(first_child, Id) {
         log::debug!("collapse_groups: not moving attrs: identifiable");
         return;
     } else if is_position_visually_unstable(element, first_child) {
@@ -289,13 +289,6 @@ fn has_animated_attr<'input>(element: Element<'input, '_>, local_name: &Atom<'in
         }
     }
     false
-}
-
-fn is_group_identifiable<'input, 'arena>(
-    node: Element<'input, 'arena>,
-    child: Element<'input, 'arena>,
-) -> bool {
-    has_attribute!(child, Id) && (!has_attribute!(node, Class) || !has_attribute!(child, Class))
 }
 
 fn is_position_visually_unstable<'input, 'arena>(
@@ -950,6 +943,11 @@ fn collapse_groups() -> anyhow::Result<()> {
         </g>
     </defs>
     <use href="#a"/>
+    <!-- Should move nothing to a child with an id, also when both have a class -->
+    <g class="a" fill="red">
+        <path id="b" class="b" d="..."/>
+    </g>
+    <use href="#b"/>
     <!-- Should move nothing when an attribute is animated on the child -->
     <g opacity=".5" fill="red">
         <path d="...">
