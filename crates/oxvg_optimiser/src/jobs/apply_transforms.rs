@@ -10,7 +10,7 @@ use oxvg_ast::{
     get_attribute, get_attribute_mut, get_computed_style, get_computed_style_css, has_attribute,
     has_computed_style, is_attribute,
     style::{ComputedStyle, ComputedStyles, Mode},
-    visitor::{Context, PrepareOutcome, Visitor},
+    visitor::{Context, ContextFlags, PrepareOutcome, Visitor},
 };
 use oxvg_collections::attribute::{
     Attr, AttrId,
@@ -26,6 +26,8 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use crate::{error::JobsError, utils::used_ids::UsedIds};
+
+use super::remove_deprecated_attrs::AttrStylesheet;
 
 #[cfg_attr(feature = "wasm", derive(Tsify))]
 #[cfg_attr(feature = "napi", napi(object))]
@@ -88,19 +90,28 @@ impl<'input, 'arena> Visitor<'input, 'arena> for ApplyTransforms {
         context.query_has_script(document);
         State {
             options: self,
-            used_ids: UsedIds::new(document),
+            attributes_in_stylesheet: AttrStylesheet::extract(
+                &context.query_has_stylesheet_result,
+            )?,
+            used_ids: UsedIds::new(
+                document,
+                context
+                    .flags
+                    .contains(ContextFlags::query_has_stylesheet_result),
+            ),
         }
         .start_with_context(document, context)?;
         Ok(PrepareOutcome::skip) // work done with `State`
     }
 }
 
-struct State<'o> {
+struct State<'o, 'input> {
     options: &'o ApplyTransforms,
     used_ids: UsedIds,
+    attributes_in_stylesheet: AttrStylesheet<'input>,
 }
 
-impl<'input, 'arena> Visitor<'input, 'arena> for State<'_> {
+impl<'input, 'arena> Visitor<'input, 'arena> for State<'_, 'input> {
     type Error = JobsError<'input>;
 
     fn element(
@@ -141,14 +152,10 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_> {
             log::debug!("run: element has no transform");
             return Ok(());
         };
-        let Some(transform) = transform_attr.option_ref() else {
-            log::debug!("run: cannot handle inherit transform");
+        let Some(transform) = transform_attr.option_ref().filter(|t| !t.0.is_empty()) else {
+            log::debug!("run: cannot handle inherit or empty transform");
             return Ok(());
         };
-        if transform.0.is_empty() {
-            log::debug!("run: cannot handle empty transform");
-            return Ok(());
-        }
         if let Some((css_transform, Mode::Static)) =
             get_computed_style_css!(computed_styles, Transform(None))
             && (&css_transform)
@@ -161,12 +168,13 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_> {
             log::debug!("run: another transform is applied to this element");
             return Ok(());
         }
-        if self.used_ids.may_inherit(element) {
-            log::debug!("run: element may inherit from a use element");
-            return Ok(());
-        }
-        if has_reference(&computed_styles) {
-            log::debug!("run: element has a reference that isn't its attribute");
+        if self
+            .attributes_in_stylesheet
+            .contains_qual(&AttrId::Transform)
+            || self.used_ids.may_inherit(element)
+            || has_reference(&computed_styles)
+        {
+            log::debug!("run: a selector, a use or a reference depends on the transform");
             return Ok(());
         }
         let stroke = get_computed_style!(computed_styles, Stroke);
@@ -223,7 +231,14 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_> {
 fn has_reference(computed_styles: &ComputedStyles) -> bool {
     has_computed_style!(
         computed_styles,
-        ClipPath | Filter | Marker | MarkerEnd | MarkerMid | MarkerStart | Mask
+        ClipPath
+            | Filter
+            | Marker
+            | MarkerEnd
+            | MarkerMid
+            | MarkerStart
+            | Mask
+            | TransformOrigin
     ) || [
         get_computed_style!(computed_styles, Fill),
         get_computed_style!(computed_styles, Stroke),
@@ -487,6 +502,11 @@ fn transform_arc(cursor: [f64; 2], args: &mut [f64; 7], matrix: &[f64; 6]) {
     let x = args[5] - cursor[0];
     let y = args[6] - cursor[1];
     let [a, b, cos, sin] = rotated_ellipse(args, [x, y]);
+    if a == 0.0 || b == 0.0 {
+        // It's drawn as a line
+        args[..3].fill(0.0);
+        return;
+    }
 
     let ellipse = [a * cos, a * sin, -b * sin, b * cos, 0.0, 0.0];
     let new_matrix = multiply_transform_matrices(matrix, ellipse);
@@ -770,7 +790,35 @@ fn apply_transforms_inherited() -> anyhow::Result<()> {
     <path transform="rotate(90)scale(1 -1)" d="M10 20a9 5 0 0 1 14 3"/>
     <path transform="scale(-1 1)" d="M-20 10a9 5 0 0 1 14 3"/>
     <path transform="rotate(180)" d="M-20-10a9 5 0 0 1 14 3"/>
+    <!-- an arc without a radius is a line -->
+    <path transform="scale(2)" d="M1 1a0 5 30 1 0 14 3"/>
 </svg>"#
+        ),
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "applyTransforms": {}, "convertPathData": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <!-- a transform stays that a selector or an origin depends on, or that css sets -->
+    <path transform-origin="5 5" transform="rotate(45)" d="M2 2h40"/>
+    <path class="a" transform="scale(2)" d="M2 2h40"/>
+    <path class="b" transform="scale(2)" d="M2 2h40"/>
+    <style>.a{transform:rotate3d(1,0,0,45deg)}.b{stroke:red}</style>
+    <!-- the rule with more classes wins -->
+    <style>.d.d{stroke-width:5}.d{stroke-width:1}</style>
+    <g class="d" stroke="black"><path transform="scale(2)" d="M2 2h40"/></g>
+</svg>"#
+        ),
+    )?);
+    insta::assert_snapshot!(test_config(
+        r#"{ "applyTransforms": {}, "convertPathData": {}, "removeUnknownsAndDefaults": {} }"#,
+        Some(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <!-- without a stylesheet, a `use` that passes on nothing is no reason to keep anything -->
+    <symbol id="c"><path transform="scale(2)" fill-opacity="1" d="M2 2h40"/></symbol>
+    <use href="#c"/>
+</svg>"##
         ),
     )?);
 

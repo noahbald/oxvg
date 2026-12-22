@@ -104,7 +104,12 @@ impl<'input, 'arena> Visitor<'input, 'arena> for RemoveUnknownsAndDefaults {
         context.query_has_stylesheet(document);
         State {
             options: self,
-            used_ids: UsedIds::new(document),
+            used_ids: UsedIds::new(
+                document,
+                context
+                    .flags
+                    .contains(ContextFlags::query_has_stylesheet_result),
+            ),
         }
         .start_with_context(document, context)?;
         Ok(PrepareOutcome::skip) // work done with `State`
@@ -275,6 +280,7 @@ impl RemoveUnknownsAndDefaults {
 
             if self.useless_overrides
                 && !has_id
+                && !attributes_in_stylesheet.contains_qual(attr.name())
                 && name
                     .attribute_group()
                     .contains(AttributeGroup::Presentation)

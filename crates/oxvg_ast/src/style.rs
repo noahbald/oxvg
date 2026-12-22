@@ -374,26 +374,14 @@ impl<'input> ComputedStyles<'input> {
             })
     }
 
-    /// Gets the resolved style from a presentation attribute id.
-    ///
-    /// # Panics
-    ///
-    /// If conversions between property and attr fail
+    /// Gets the resolved style from a presentation attribute id. A property with a value its
+    /// attribute can't have, such as a 3d transform, is [`Attr::Unparsed`].
     pub fn get(&self, id: &AttrId) -> Option<(Attr<'input>, Mode)> {
         debug_assert!(id.attribute_group().contains(AttributeGroup::Presentation));
         let property_id = id.into();
         self.get_from_css_high_priori(&property_id)
-            .map(|(css, mode)| {
-                (
-                    css.try_into()
-                        .expect("attr convertible to property should also be able to convert back"),
-                    mode,
-                )
-            })
-            .or_else(|| {
-                self.get_from_css_low_priori(&property_id)
-                    .map(|(css, mode)| (css.try_into().unwrap(), mode))
-            })
+            .or_else(|| self.get_from_css_low_priori(&property_id))
+            .and_then(|(css, mode)| Some((property_to_attr(css)?, mode)))
             .or_else(|| self.get_from_attr(id))
             .or_else(|| {
                 // 7. Inherited
@@ -402,33 +390,23 @@ impl<'input> ComputedStyles<'input> {
     }
 
     /// Gets a computed style as a property if there's a matching [`PropertyId`]
-    ///
-    /// # Panics
-    ///
-    /// If conversions between property and attr fail
     pub fn get_by_property(&self, id: &PropertyId) -> Option<(Property<'input>, Mode)> {
-        if let Ok(attr_id) = id.try_into() {
-            return self.get(&attr_id).map(|(attr, mode)| {
-                (
-                    attr.try_into()
-                        .expect("property convertible to attr should also be able to convert back"),
-                    mode,
-                )
-            });
-        }
         self.get_from_css_high_priori(id)
             .or_else(|| self.get_from_css_low_priori(id))
             .or_else(|| {
-                self.inherited
-                    .get(id.name())
-                    .cloned()
-                    .map(|style| match style {
-                        Style::Static(Static::Css(css)) => (css, Mode::Static),
-                        Style::Dynamic(css) => (css, Mode::Dynamic),
-                        Style::Static(Static::Attr(_)) => {
-                            unreachable!("should have called `ComputedStyles::get`")
-                        }
-                    })
+                if let Ok(attr_id) = AttrId::try_from(id) {
+                    let (attr, mode) = self
+                        .get_from_attr(&attr_id)
+                        .or_else(|| self.get_inherited(attr_id.local_name()))?;
+                    return Some((attr.try_into().ok()?, mode));
+                }
+                match self.inherited.get(id.name()).cloned()? {
+                    Style::Static(Static::Css(css)) => Some((css, Mode::Static)),
+                    Style::Dynamic(css) => Some((css, Mode::Dynamic)),
+                    Style::Static(Static::Attr(attr)) => {
+                        Some((attr.try_into().ok()?, Mode::Static))
+                    }
+                }
             })
     }
     fn get_from_css_high_priori(&self, id: &PropertyId) -> Option<(Property<'input>, Mode)> {
@@ -516,9 +494,29 @@ impl<'input> ComputedStyles<'input> {
     ) {
         for d in declarations {
             let id = d.property_id();
+            if record
+                .get(&id)
+                .is_some_and(|(other, _)| *other > specificity)
+            {
+                continue;
+            }
             record.insert(id, (specificity, mode.style(Static::Css(d.clone()))));
         }
     }
+}
+
+/// Converts to an attribute, which is unparsed when the attribute can't have the value.
+#[cfg(feature = "selectors")]
+fn property_to_attr(property: Property<'_>) -> Option<Attr<'_>> {
+    use lightningcss::printer::PrinterOptions;
+    let attr_id = AttrId::try_from(&property.property_id());
+    let value = property.value_to_css_string(PrinterOptions::default());
+    property.try_into().ok().or_else(|| {
+        Some(Attr::Unparsed {
+            attr_id: attr_id.ok()?,
+            value: value.unwrap_or_default().into(),
+        })
+    })
 }
 
 #[cfg(feature = "selectors")]
