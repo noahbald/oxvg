@@ -1,24 +1,13 @@
 ---
 source: crates/oxvg_optimiser/src/jobs/collapse_groups.rs
-expression: "test_config(r#\"{ \"collapseGroups\": true }\"#,\nSome(r##\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- Should keep the id with a group that stays -->\n    <defs>\n        <g id=\"a\" fill=\"red\" style=\"stroke:red\">\n            <path style=\"stroke-width:5\" d=\"...\"/>\n        </g>\n    </defs>\n    <use href=\"#a\"/>\n    <!-- Should move nothing to a child with an id, also when both have a class -->\n    <g class=\"a\" fill=\"red\">\n        <path id=\"b\" class=\"b\" d=\"...\"/>\n    </g>\n    <use href=\"#b\"/>\n    <!-- Should move nothing when an attribute is animated on the child -->\n    <g opacity=\".5\" fill=\"red\">\n        <path d=\"...\">\n            <animate attributeName=\"fill\" to=\"blue\" dur=\"1s\"/>\n        </path>\n    </g>\n</svg>\"##))?"
+expression: "test_config(r#\"{ \"collapseGroups\": true }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- Should preserve all groups when a selector may depend on their attributes -->\n    <style>path:not([fill]){fill:red}</style>\n    <g fill=\"blue\">\n        <path d=\"...\"/>\n    </g>\n</svg>\"#))?"
 ---
 <svg xmlns="http://www.w3.org/2000/svg">
-    <!-- Should keep the id with a group that stays -->
-    <defs>
-        <g id="a" style="stroke:red">
-            <path style="stroke-width:5px" d="" fill="red"/>
-        </g>
-    </defs>
-    <use href="#a"/>
-    <!-- Should move nothing to a child with an id, also when both have a class -->
-    <g class="a" fill="red">
-        <path id="b" class="b" d=""/>
-    </g>
-    <use href="#b"/>
-    <!-- Should move nothing when an attribute is animated on the child -->
-    <g opacity=".5" fill="red">
-        <path d="">
-            <animate attributeName="fill" to="blue" dur="1"/>
-        </path>
+    <!-- Should preserve all groups when a selector may depend on their attributes -->
+    <style>
+        path:not([fill]){fill:red}
+    </style>
+    <g fill="#00f">
+        <path d=""/>
     </g>
 </svg>

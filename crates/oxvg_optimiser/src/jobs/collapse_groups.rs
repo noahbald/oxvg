@@ -84,7 +84,7 @@ impl<'input, 'arena> Visitor<'input, 'arena> for CollapseGroups {
 /// What the selectors of the stylesheets need of the groups.
 #[derive(Default)]
 struct State {
-    /// Whether one selects groups by their type or elements by their position.
+    /// Whether one selects groups by their type, or elements by their position or attributes.
     depends_on_groups: bool,
     /// The classes and ids they select by.
     names: HashSet<String>,
@@ -108,6 +108,15 @@ impl<'input> lightningcss::visitor::Visitor<'input> for State {
                 }
                 Component::ExplicitUniversalType
                 | Component::Nth(_)
+                // These may do either, or select by what a group moves to its child
+                | Component::Is(_)
+                | Component::Where(_)
+                | Component::Any(..)
+                | Component::Negation(_)
+                | Component::Has(_)
+                | Component::AttributeInNoNamespaceExists { .. }
+                | Component::AttributeInNoNamespace { .. }
+                | Component::AttributeOther(_)
                 | Component::Combinator(
                     Combinator::Child | Combinator::NextSibling | Combinator::LaterSibling,
                 ) => self.depends_on_groups = true,
@@ -926,6 +935,18 @@ fn collapse_groups() -> anyhow::Result<()> {
     <!-- Should preserve all groups when a selector depends on them -->
     <style>g{fill:red}</style>
     <g>
+        <path d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve all groups when a selector may depend on their attributes -->
+    <style>path:not([fill]){fill:red}</style>
+    <g fill="blue">
         <path d="..."/>
     </g>
 </svg>"#
