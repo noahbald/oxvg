@@ -8,7 +8,7 @@ expression: "test_config(r#\"{ \"collapseGroups\": true }\"#,\nSome(r#\"<svg xml
         .n{display:none}.i{display:inline}
     </style>
     <g class="i" id="a"/>
-    <g class="n">
-        <g class="i" id="b"/>
+    <g id="b" class="n">
+        <g class="i"/>
     </g>
 </svg>

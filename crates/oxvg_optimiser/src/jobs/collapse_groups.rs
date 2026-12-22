@@ -1,16 +1,23 @@
-use std::mem;
+use std::{collections::HashSet, convert::Infallible, mem};
 
-use lightningcss::{properties::PropertyId, vendor_prefix::VendorPrefix};
+use lightningcss::{
+    properties::{Property, PropertyId},
+    selector::{Combinator, Component, Selector},
+    vendor_prefix::VendorPrefix,
+    visit_types,
+    visitor::{Visit, VisitTypes},
+};
 use oxvg_ast::{
     element::Element,
     get_attribute, has_attribute, is_element,
-    visitor::{Context, PrepareOutcome, Visitor},
+    visitor::{Context, ContextFlags, PrepareOutcome, Visitor},
 };
 use oxvg_collections::{
     atom::Atom,
-    attribute::{Attr, AttributeInfo, inheritable::Inheritable},
+    attribute::{Attr, AttrId, AttributeInfo, core_attrs::Style, inheritable::Inheritable},
     content_type::ContentType,
     element::ElementCategory,
+    is_prefix,
 };
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -55,20 +62,87 @@ impl<'input, 'arena> Visitor<'input, 'arena> for CollapseGroups {
 
     fn prepare(
         &self,
-        _document: Element<'input, 'arena>,
-        _context: &mut Context<'input, 'arena, '_>,
+        document: Element<'input, 'arena>,
+        context: &mut Context<'input, 'arena, '_>,
     ) -> Result<PrepareOutcome, Self::Error> {
-        Ok(if self.0 {
-            PrepareOutcome::none
-        } else {
-            PrepareOutcome::skip
-        })
+        if self.0 {
+            context.query_has_stylesheet(document);
+            let mut state = State::default();
+            for css in &context.query_has_stylesheet_result {
+                let Ok(()) = css.borrow_mut().visit(&mut state);
+            }
+            if state.depends_on_groups {
+                log::debug!("collapse_groups: skipping: a selector depends on groups");
+            } else {
+                state.start_with_context(document, context)?;
+            }
+        }
+        Ok(PrepareOutcome::skip) // work done with `State`
     }
+}
+
+/// What the selectors of the stylesheets need of the groups.
+#[derive(Default)]
+struct State {
+    /// Whether one selects groups by their type, or elements by their position or attributes.
+    depends_on_groups: bool,
+    /// The classes and ids they select by.
+    names: HashSet<String>,
+}
+
+impl<'input> lightningcss::visitor::Visitor<'input> for State {
+    type Error = Infallible;
+
+    fn visit_types(&self) -> VisitTypes {
+        visit_types!(SELECTORS)
+    }
+
+    fn visit_selector(&mut self, selector: &mut Selector<'input>) -> Result<(), Self::Error> {
+        for component in selector.iter_raw_match_order() {
+            match component {
+                Component::Class(name) | Component::ID(name) => {
+                    self.names.insert(name.to_string());
+                }
+                Component::LocalName(name) => {
+                    self.depends_on_groups |= &*name.lower_name.0 == "g";
+                }
+                Component::ExplicitUniversalType
+                | Component::Nth(_)
+                // These may do either, or select by what a group moves to its child
+                | Component::Is(_)
+                | Component::Where(_)
+                | Component::Any(..)
+                | Component::Negation(_)
+                | Component::Has(_)
+                | Component::AttributeInNoNamespaceExists { .. }
+                | Component::AttributeInNoNamespace { .. }
+                | Component::AttributeOther(_)
+                | Component::Combinator(
+                    Combinator::Child | Combinator::NextSibling | Combinator::LaterSibling,
+                ) => self.depends_on_groups = true,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+impl State {
+    /// Whether a rule may select the element by its id or a class.
+    fn is_selected(&self, element: Element) -> bool {
+        get_attribute!(element, Id).is_some_and(|id| self.names.contains(&**id))
+            || get_attribute!(element, Class)
+                .is_some_and(|class| class.iter().any(|name| self.names.contains(&**name)))
+    }
+}
+
+impl<'input, 'arena> Visitor<'input, 'arena> for State {
+    type Error = JobsError<'input>;
 
     fn exit_element(
         &self,
         element: Element<'input, 'arena>,
-        _context: &mut Context<'input, 'arena, '_>,
+        context: &mut Context<'input, 'arena, '_>,
     ) -> Result<(), Self::Error> {
         let Some(parent) = Element::parent_element(&element) else {
             return Ok(());
@@ -81,7 +155,11 @@ impl<'input, 'arena> Visitor<'input, 'arena> for CollapseGroups {
             return Ok(());
         }
 
-        move_attributes_to_child(element);
+        if self.is_selected(element) {
+            log::debug!("collapse_groups: not moving attrs: a rule selects the group");
+            return Ok(());
+        }
+        move_attributes_to_child(element, context);
         flatten_when_all_attributes_moved(element);
         Ok(())
     }
@@ -93,7 +171,10 @@ impl Default for CollapseGroups {
     }
 }
 
-fn move_attributes_to_child(element: Element) {
+fn move_attributes_to_child<'input, 'arena>(
+    element: Element<'input, 'arena>,
+    context: &Context<'input, 'arena, '_>,
+) {
     log::debug!("collapse_groups: move_attributes_to_child");
 
     let mut children = element.children_iter();
@@ -112,7 +193,7 @@ fn move_attributes_to_child(element: Element) {
         return;
     }
 
-    if is_group_identifiable(element, first_child) {
+    if has_attribute!(first_child, Id) {
         log::debug!("collapse_groups: not moving attrs: identifiable");
         return;
     } else if is_position_visually_unstable(element, first_child) {
@@ -121,6 +202,21 @@ fn move_attributes_to_child(element: Element) {
     } else if is_node_with_filter(element) {
         log::debug!("collapse_groups: not moving attrs: filter");
         return;
+    } else if will_styles_overwrite(element, first_child, context) {
+        log::debug!("collapse_groups: not moving attrs: style would override child's own");
+        return;
+    } else if will_styles_replace_stacked(element, first_child, context) {
+        log::debug!("collapse_groups: not moving attrs: child's style would replace them");
+        return;
+    }
+
+    if element
+        .attributes()
+        .into_iter()
+        .any(|attr| has_animated_attr(first_child, attr.name().local_name()))
+    {
+        log::debug!("collapse_groups: not moving attrs: has animated_attr");
+        return;
     }
 
     let mut removals = Vec::default();
@@ -128,10 +224,6 @@ fn move_attributes_to_child(element: Element) {
     for mut attr in attrs.into_iter_mut() {
         let name = attr.name().clone();
         let child_attr = first_child_attrs.get_named_item_mut(&name);
-        if has_animated_attr(first_child, name.local_name()) {
-            log::debug!("collapse_groups: canelled moves: has animated_attr");
-            return;
-        }
 
         removals.push(name);
         let Some(mut child_attr) = child_attr else {
@@ -151,11 +243,7 @@ fn move_attributes_to_child(element: Element) {
             if Inheritable::Inherited == inheritable {
                 log::debug!("collapse_groups: moved {attr:?}: is explicit inherit");
                 *child_attr = attr.clone();
-            } else if attr
-                .name()
-                .info()
-                .contains(AttributeInfo::PresentationNonInheritableGroupAttrs)
-            {
+            } else if is_stacked(attr.name()) {
                 log::debug!("collapse_groups: keeping {attr:?}: stacks with the child's own");
                 removals.pop();
                 break;
@@ -167,6 +255,11 @@ fn move_attributes_to_child(element: Element) {
         }
     }
 
+    // What refers to the group needs all that it sets
+    if removals.len() < element.attributes().len() && removals.contains(&AttrId::Id) {
+        first_child.remove_attribute(&AttrId::Id);
+        removals.retain(|name| *name != AttrId::Id);
+    }
     for attr in removals {
         element.remove_attribute(&attr);
     }
@@ -207,20 +300,181 @@ fn has_animated_attr<'input>(element: Element<'input, '_>, local_name: &Atom<'in
     false
 }
 
-fn is_group_identifiable<'input, 'arena>(
-    node: Element<'input, 'arena>,
-    child: Element<'input, 'arena>,
-) -> bool {
-    has_attribute!(child, Id) && (!has_attribute!(node, Class) || !has_attribute!(child, Class))
-}
-
 fn is_position_visually_unstable<'input, 'arena>(
     node: Element<'input, 'arena>,
     child: Element<'input, 'arena>,
 ) -> bool {
     let is_node_clipping = has_attribute!(node, ClipPath | Mask);
-    let is_child_transformed_group = is_element!(child, G) && has_attribute!(child, Transform);
-    is_node_clipping || is_child_transformed_group
+    let is_child_transformed = has_attribute!(child, Transform);
+    // On the child, a clip or mask would be transformed too
+    let is_node_style_clipping = is_child_transformed
+        && get_attribute!(node, Style).is_some_and(|style| {
+            style.iter().any(|(property, _)| {
+                matches!(property.property_id().name(), "clip-path" | "mask" | "mask-image")
+            })
+        });
+    let is_child_transformed_group = is_element!(child, G) && is_child_transformed;
+    is_node_clipping || is_node_style_clipping || is_child_transformed_group
+}
+
+/// Whether the node's `style` attribute will overwrite presentation attributes of its child, or
+/// its own attributes once they're on the child.
+fn will_styles_overwrite<'input, 'arena>(
+    node: Element<'input, 'arena>,
+    child: Element<'input, 'arena>,
+    context: &Context<'input, 'arena, '_>,
+) -> bool {
+    let Some(style) = get_attribute!(node, Style) else {
+        return false;
+    };
+    if context
+        .flags
+        .contains(ContextFlags::query_has_stylesheet_result)
+    {
+        return true;
+    }
+    // The node keeps its `style` when the child has one
+    let overwritten = if has_attribute!(child, Style) {
+        node
+    } else {
+        child
+    };
+    is_setting_attribute(&style, overwritten, |_| true)
+}
+
+/// Whether a style may set something for the child that applies on top of the node's own, such as
+/// `opacity`. On the child, the node's would be replaced instead.
+fn will_styles_replace_stacked<'input, 'arena>(
+    node: Element<'input, 'arena>,
+    child: Element<'input, 'arena>,
+    context: &Context<'input, 'arena, '_>,
+) -> bool {
+    let child_style = get_attribute!(child, Style);
+    // Of two equal styles only the child's would be left, which makes a difference for all that
+    // stacks but `display`
+    if let (Some(style), Some(child_style)) = (get_attribute!(node, Style), &child_style)
+        && *style == **child_style
+        && style.iter().any(|(property, _)| {
+            AttrId::try_from(&property.property_id())
+                .is_ok_and(|id| is_stacked(&id) && id != AttrId::Display)
+        })
+    {
+        return true;
+    }
+
+    let stacked: Vec<_> = node
+        .attributes()
+        .into_iter()
+        .filter(|attr| is_stacked(attr.name()))
+        .flat_map(|attr| expand_property(PropertyId::from(attr.name())))
+        .collect();
+    if stacked.is_empty() {
+        return false;
+    }
+    if child_style.is_some_and(|style| is_setting_attribute(&style, node, is_stacked)) {
+        return true;
+    }
+    // Any rule counts, whichever elements it matches, as do keyframes
+    let mut find = FindProperty {
+        properties: &stacked,
+        found: false,
+    };
+    for css in &context.query_has_stylesheet_result {
+        let Ok(()) = css.borrow_mut().visit(&mut find);
+    }
+    find.found
+}
+
+/// Finds whether a stylesheet sets one of the properties.
+struct FindProperty<'a, 'input> {
+    properties: &'a [PropertyId<'input>],
+    found: bool,
+}
+
+impl<'input> lightningcss::visitor::Visitor<'input> for FindProperty<'_, 'input> {
+    type Error = Infallible;
+
+    fn visit_types(&self) -> VisitTypes {
+        visit_types!(PROPERTIES)
+    }
+
+    fn visit_property(&mut self, property: &mut Property<'input>) -> Result<(), Self::Error> {
+        let id = property.property_id();
+        self.found |=
+            id == PropertyId::All || self.properties.iter().any(|p| p.name() == id.name());
+        Ok(())
+    }
+}
+
+/// Whether the attribute applies on top of the same one of a child, instead of being inherited.
+fn is_stacked(id: &AttrId) -> bool {
+    id.info()
+        .contains(AttributeInfo::PresentationNonInheritableGroupAttrs)
+}
+
+/// Whether the style sets the property, or part of one, of an attribute of the element.
+fn is_setting_attribute(
+    style: &Style,
+    element: Element,
+    is_relevant: impl Fn(&AttrId) -> bool,
+) -> bool {
+    let properties: Vec<_> = style
+        .iter()
+        .flat_map(|(property, _)| expand_property(property.property_id()))
+        .collect();
+    let property_names: HashSet<_> = properties.iter().map(PropertyId::name).collect();
+    element
+        .attributes()
+        .into_iter()
+        .filter(|attr| is_prefix!(attr, SVG) && is_relevant(attr.name()))
+        .flat_map(|attr| expand_property(PropertyId::from(attr.name())))
+        .any(|id| property_names.contains(id.name()))
+}
+
+/// Expands a property to include its longhands.
+fn expand_property(id: PropertyId<'_>) -> Vec<PropertyId<'_>> {
+    match id {
+        PropertyId::Font => {
+            let longhands = id.longhands().expect("`font` always has longhands");
+            let mut expansion = vec![
+                id,
+                PropertyId::Custom(
+                    lightningcss::properties::custom::CustomPropertyName::Unknown(
+                        "font-variant".into(),
+                    ),
+                ),
+                PropertyId::Custom(
+                    lightningcss::properties::custom::CustomPropertyName::Unknown(
+                        "font-size-adjust".into(),
+                    ),
+                ),
+                PropertyId::Custom(
+                    lightningcss::properties::custom::CustomPropertyName::Unknown(
+                        "font-kerning".into(),
+                    ),
+                ),
+            ];
+            expansion.extend(longhands);
+            expansion
+        }
+        PropertyId::Marker => {
+            debug_assert!(id.longhands().is_none());
+            vec![
+                id,
+                PropertyId::MarkerStart,
+                PropertyId::MarkerMid,
+                PropertyId::MarkerEnd,
+            ]
+        }
+        _ => {
+            if let Some(mut longhands) = id.longhands() {
+                longhands.push(id);
+                longhands
+            } else {
+                vec![id]
+            }
+        }
+    }
 }
 
 fn is_node_with_filter(node: Element) -> bool {
@@ -534,6 +788,194 @@ fn collapse_groups() -> anyhow::Result<()> {
         <path flood-color="blue" d="..."/>
     </g>
 </svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve group when its style sets a property the child sets as an attribute -->
+    <g style="fill:red">
+        <path fill="blue" d="..."/>
+    </g>
+    <g style="stroke:red !important">
+        <path stroke="blue" d="..."/>
+    </g>
+    <g style="font:12px serif">
+        <text font-size="10">x</text>
+    </g>
+    <g style="text-decoration-line:underline">
+        <text text-decoration="none">x</text>
+    </g>
+    <g style="marker:url(#a)">
+        <path marker-start="url(#b)" d="..."/>
+    </g>
+    <g style="font:12px serif">
+        <text font-variant="small-caps">x</text>
+    </g>
+    <g style="-webkit-transform:rotate(45deg)">
+        <path transform="translate(5)" d="..."/>
+    </g>
+    <!-- Should still move style the child doesn't set -->
+    <g style="fill:red">
+        <path stroke="blue" d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve group with style when a stylesheet may set the child's properties -->
+    <style>path{fill:blue}</style>
+    <g style="fill:red">
+        <path d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve group when the child's style would replace what applies on top of its own -->
+    <g opacity=".5">
+        <path style="opacity:.5" d="..."/>
+    </g>
+    <g transform="translate(5)">
+        <path style="transform:rotate(45deg)" d="..."/>
+    </g>
+    <g display="none">
+        <path style="display:inline" d="..."/>
+    </g>
+    <g style="opacity:.5">
+        <path style="opacity:.5" d="..."/>
+    </g>
+    <!-- Should preserve group when its style, which stays, overrides its attributes -->
+    <g fill="red" style="fill:blue">
+        <path style="stroke:red" d="..."/>
+    </g>
+    <!-- Should preserve group when the child's transform would move the clip or mask in its style -->
+    <g style="clip-path:url(#a)">
+        <path transform="translate(5)" d="..."/>
+    </g>
+    <g style="mask:url(#a)">
+        <path transform="translate(5)" d="..."/>
+    </g>
+    <!-- Should still collapse where nothing is replaced -->
+    <g style="display:inline">
+        <path style="display:inline" d="..."/>
+    </g>
+    <g opacity=".5" fill="red">
+        <path style="stroke:red" d="..."/>
+    </g>
+    <g style="clip-path:url(#a)">
+        <path d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve group when a stylesheet sets what applies on top of the child's own -->
+    <style>
+        .a{opacity:.5}
+        .b{animation:spin 1s infinite}
+        .c{text-decoration-line:overline}
+        @keyframes spin{to{transform:rotate(360deg)}}
+    </style>
+    <g opacity=".5">
+        <path class="a" d="..."/>
+    </g>
+    <g transform="translate(5)">
+        <path class="b" d="..."/>
+    </g>
+    <g text-decoration="underline">
+        <text class="c">x</text>
+    </g>
+    <!-- Should still move what no rule sets -->
+    <g display="none">
+        <path class="a" d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <style>.a{fill:red}#b{fill:red}</style>
+    <!-- Should preserve group that a rule selects -->
+    <g class="a">
+        <path fill="blue" d="..."/>
+    </g>
+    <g id="b">
+        <path fill="blue" d="..."/>
+    </g>
+    <!-- Should still collapse the others -->
+    <g class="c">
+        <path fill="blue" d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve all groups when a selector depends on them -->
+    <style>g{fill:red}</style>
+    <g>
+        <path d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve all groups when a selector may depend on their attributes -->
+    <style>path:not([fill]){fill:red}</style>
+    <g fill="blue">
+        <path d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should keep the id with a group that stays -->
+    <defs>
+        <g id="a" fill="red" style="stroke:red">
+            <path style="stroke-width:5" d="..."/>
+        </g>
+    </defs>
+    <use href="#a"/>
+    <!-- Should move nothing to a child with an id, also when both have a class -->
+    <g class="a" fill="red">
+        <path id="b" class="b" d="..."/>
+    </g>
+    <use href="#b"/>
+    <!-- Should move nothing when an attribute is animated on the child -->
+    <g opacity=".5" fill="red">
+        <path d="...">
+            <animate attributeName="fill" to="blue" dur="1s"/>
+        </path>
+    </g>
+</svg>"##
         )
     )?);
 
