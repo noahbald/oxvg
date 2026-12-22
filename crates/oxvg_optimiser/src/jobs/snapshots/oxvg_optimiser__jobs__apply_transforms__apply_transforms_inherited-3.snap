@@ -1,0 +1,20 @@
+---
+source: crates/oxvg_optimiser/src/jobs/apply_transforms.rs
+expression: "test_config(r#\"{ \"applyTransforms\": {}, \"convertPathData\": {} }\"#,\nSome(r##\"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\n    <!-- a transform stays that a selector or an origin depends on, or that css sets -->\n    <path transform-origin=\"5 5\" transform=\"rotate(45)\" d=\"M2 2h40\"/>\n    <path class=\"a\" transform=\"scale(2)\" d=\"M2 2h40\"/>\n    <path class=\"b\" transform=\"scale(2)\" d=\"M2 2h40\"/>\n    <style>.a{transform:rotate3d(1,0,0,45deg)}.b{stroke:red}</style>\n    <!-- the rule with more classes wins -->\n    <style>.d.d{stroke-width:5}.d{stroke-width:1}</style>\n    <g class=\"d\" stroke=\"black\"><path transform=\"scale(2)\" d=\"M2 2h40\"/></g>\n</svg>\"##),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <!-- a transform stays that a selector or an origin depends on, or that css sets -->
+    <path transform-origin="5px 5px" transform="rotate(45)" d="M2 2h40"/>
+    <path class="a" transform="scale(2)" d="M2 2h40"/>
+    <path class="b" d="M4 4h80" stroke-width="2"/>
+    <style>
+        .a{transform:rotateX(45deg)}.b{stroke:red}
+    </style>
+    <!-- the rule with more classes wins -->
+    <style>
+        .d.d{stroke-width:5px}.d{stroke-width:1px}
+    </style>
+    <g class="d" stroke="#000">
+        <path d="M4 4h80" stroke-width="10"/>
+    </g>
+</svg>

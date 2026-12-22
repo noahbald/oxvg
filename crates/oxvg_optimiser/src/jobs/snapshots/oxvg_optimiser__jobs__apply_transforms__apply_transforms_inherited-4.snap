@@ -1,0 +1,11 @@
+---
+source: crates/oxvg_optimiser/src/jobs/apply_transforms.rs
+expression: "test_config(r#\"{ \"applyTransforms\": {}, \"convertPathData\": {}, \"removeUnknownsAndDefaults\": {} }\"#,\nSome(r##\"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\n    <!-- without a stylesheet, a `use` that passes on nothing is no reason to keep anything -->\n    <symbol id=\"c\"><path transform=\"scale(2)\" fill-opacity=\"1\" d=\"M2 2h40\"/></symbol>\n    <use href=\"#c\"/>\n</svg>\"##),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <!-- without a stylesheet, a `use` that passes on nothing is no reason to keep anything -->
+    <symbol id="c">
+        <path d="M4 4h80"/>
+    </symbol>
+    <use href="#c"/>
+</svg>
