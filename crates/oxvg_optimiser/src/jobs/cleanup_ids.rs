@@ -883,6 +883,21 @@ fn cleanup_ids() -> anyhow::Result<()> {
         )
     )?);
 
+    insta::assert_snapshot!(test_config(
+        r#"{ "cleanupIds": {} }"#,
+        Some(
+            r#"<svg width="100" height="100" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+    <!-- Handle xhtml styles -->
+    <foreignObject x="0" y="0" width="100" height="100">
+        <div xmlns="http://www.w3.org/1999/xhtml" style="backdrop-filter:blur(9px);clip-path:url(#bgblur_clip);height:100%;width:100%"></div>
+    </foreignObject>
+    <defs>
+        <clipPath id="bgblur_clip"><rect width="100" height="100"/></clipPath>
+    </defs>
+</svg>"#
+        )
+    )?);
+
     Ok(())
 }
 
