@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "wasm")]
 use tsify::Tsify;
 
-use crate::error::JobsError;
+use crate::{error::JobsError, utils::used_ids::UsedIds};
 
 use super::remove_deprecated_attrs::AttrStylesheet;
 
@@ -102,15 +102,29 @@ impl<'input, 'arena> Visitor<'input, 'arena> for RemoveUnknownsAndDefaults {
         context: &mut Context<'input, 'arena, '_>,
     ) -> Result<PrepareOutcome, Self::Error> {
         context.query_has_stylesheet(document);
-        Ok(PrepareOutcome::none)
+        State {
+            options: self,
+            used_ids: UsedIds::new(document),
+        }
+        .start_with_context(document, context)?;
+        Ok(PrepareOutcome::skip) // work done with `State`
     }
+}
+
+struct State<'o> {
+    options: &'o RemoveUnknownsAndDefaults,
+    used_ids: UsedIds,
+}
+
+impl<'input, 'arena> Visitor<'input, 'arena> for State<'_> {
+    type Error = JobsError<'input>;
 
     fn processing_instruction(
         &self,
         processing_instruction: Ref<'input, 'arena>,
         context: &Context<'input, 'arena, '_>,
     ) -> Result<(), Self::Error> {
-        if !self.default_markup_declarations {
+        if !self.options.default_markup_declarations {
             return Ok(());
         }
 
@@ -155,13 +169,18 @@ impl<'input, 'arena> Visitor<'input, 'arena> for RemoveUnknownsAndDefaults {
             return Ok(());
         }
 
-        self.remove_unknown_content(element);
+        self.options.remove_unknown_content(element);
         let inherited = ComputedStyles::default()
             .with_inherited(element, &context.query_has_stylesheet_result)
             .map_err(JobsError::ComputedStylesError)?;
         let attributes_in_stylesheet =
             AttrStylesheet::extract(&context.query_has_stylesheet_result)?;
-        self.remove_unknown_and_default_attrs(element, &inherited, &attributes_in_stylesheet);
+        self.options.remove_unknown_and_default_attrs(
+            element,
+            &inherited,
+            &attributes_in_stylesheet,
+            self.used_ids.may_inherit(element),
+        );
 
         Ok(())
     }
@@ -198,6 +217,7 @@ impl RemoveUnknownsAndDefaults {
         element: Element<'input, '_>,
         inherited_styles: &ComputedStyles<'input>,
         attributes_in_stylesheet: &AttrStylesheet<'input>,
+        may_inherit_from_use: bool,
     ) {
         let element_name = element.qual_name();
         let has_id = has_attribute!(element, Id);
@@ -238,6 +258,11 @@ impl RemoveUnknownsAndDefaults {
             } else {
                 None
             };
+            // What a `use` passes on isn't known here
+            if may_inherit_from_use && inheritable {
+                log::debug!("keeping attr that may override what a use element passes on");
+                return true;
+            }
             if self.default_attrs
                 && !has_id
                 && inherited_value.is_none()
@@ -573,6 +598,21 @@ fn remove_unknowns_and_defaults() -> anyhow::Result<()> {
         <rect x="0" y="0" width="10" height="10"/>
     </svg>
 </svg>"#
+        ),
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "removeUnknownsAndDefaults": {} }"#,
+        Some(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <!-- keep defaults and overrides where a `use` may pass on something else -->
+    <g stroke="black">
+        <g id="a">
+            <path stroke="black" stroke-width="1" d="M2 2h40"/>
+        </g>
+    </g>
+    <use href="#a" stroke="red" stroke-width="5"/>
+</svg>"##
         ),
     )?);
 

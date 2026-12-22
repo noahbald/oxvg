@@ -1,5 +1,5 @@
 use core::ops::Mul;
-use std::{collections::HashSet, f64};
+use std::f64;
 
 use lightningcss::properties::{
     svg::{SVGPaint, StrokeDasharray},
@@ -8,7 +8,7 @@ use lightningcss::properties::{
 use oxvg_ast::{
     element::Element,
     get_attribute, get_attribute_mut, get_computed_style, get_computed_style_css, has_attribute,
-    has_computed_style, is_attribute, is_element,
+    has_computed_style, is_attribute,
     style::{ComputedStyle, ComputedStyles, Mode},
     visitor::{Context, PrepareOutcome, Visitor},
 };
@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "wasm")]
 use tsify::Tsify;
 
-use crate::error::JobsError;
+use crate::{error::JobsError, utils::used_ids::UsedIds};
 
 #[cfg_attr(feature = "wasm", derive(Tsify))]
 #[cfg_attr(feature = "napi", napi(object))]
@@ -86,38 +86,18 @@ impl<'input, 'arena> Visitor<'input, 'arena> for ApplyTransforms {
     ) -> Result<PrepareOutcome, Self::Error> {
         context.query_has_stylesheet(document);
         context.query_has_script(document);
-        State::new(self, document).start_with_context(document, context)?;
+        State {
+            options: self,
+            used_ids: UsedIds::new(document),
+        }
+        .start_with_context(document, context)?;
         Ok(PrepareOutcome::skip) // work done with `State`
     }
 }
 
 struct State<'o> {
     options: &'o ApplyTransforms,
-    /// The ids of the elements that `use` elements show.
-    used_ids: HashSet<String>,
-}
-
-impl<'o> State<'o> {
-    fn new(options: &'o ApplyTransforms, document: Element) -> Self {
-        let mut used_ids = HashSet::new();
-        for element in document.breadth_first().filter(|e| is_element!(e, Use)) {
-            for attr in element.attributes() {
-                if let Attr::Href(href) | Attr::XLinkHref(href) = attr.unaliased()
-                    && let Some(id) = href.trim().strip_prefix('#')
-                {
-                    used_ids.insert(id.to_string());
-                }
-            }
-        }
-        Self { options, used_ids }
-    }
-
-    /// Whether a `use` shows an ancestor of the element, which then may inherit from it.
-    fn is_used(&self, element: Element) -> bool {
-        !self.used_ids.is_empty()
-            && std::iter::successors(element.parent_element(), Element::parent_element)
-                .any(|parent| get_attribute!(parent, Id).is_some_and(|id| self.used_ids.contains(&**id)))
-    }
+    used_ids: UsedIds,
 }
 
 impl<'input, 'arena> Visitor<'input, 'arena> for State<'_> {
@@ -181,7 +161,7 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_> {
             log::debug!("run: another transform is applied to this element");
             return Ok(());
         }
-        if self.is_used(element) {
+        if self.used_ids.may_inherit(element) {
             log::debug!("run: element may inherit from a use element");
             return Ok(());
         }
