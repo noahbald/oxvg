@@ -1,8 +1,10 @@
 use std::mem;
 
+use lightningcss::{properties::PropertyId, vendor_prefix::VendorPrefix};
 use oxvg_ast::{
     element::Element,
-    get_attribute_mut, has_attribute, is_attribute, is_element, remove_attribute, set_attribute,
+    get_attribute, get_attribute_mut, has_attribute, has_computed_style, is_attribute, is_element, remove_attribute, set_attribute,
+    style::ComputedStyles,
     visitor::{Context, PrepareOutcome, Visitor},
 };
 use oxvg_collections::attribute::{
@@ -41,9 +43,10 @@ impl<'input, 'arena> Visitor<'input, 'arena> for MoveGroupAttrsToElems {
 
     fn prepare(
         &self,
-        _document: Element<'input, 'arena>,
-        _context: &mut Context<'input, 'arena, '_>,
+        document: Element<'input, 'arena>,
+        context: &mut Context<'input, 'arena, '_>,
     ) -> Result<PrepareOutcome, Self::Error> {
+        context.query_has_stylesheet(document);
         Ok(if self.0 {
             PrepareOutcome::none
         } else {
@@ -54,7 +57,7 @@ impl<'input, 'arena> Visitor<'input, 'arena> for MoveGroupAttrsToElems {
     fn element(
         &self,
         element: Element<'input, 'arena>,
-        _context: &mut Context<'input, 'arena, '_>,
+        context: &mut Context<'input, 'arena, '_>,
     ) -> Result<(), Self::Error> {
         if !is_element!(element, G) {
             return Ok(());
@@ -84,6 +87,25 @@ impl<'input, 'arena> Visitor<'input, 'arena> for MoveGroupAttrsToElems {
                 || has_attribute!(e, Id)
         }) {
             return Ok(());
+        }
+
+        // A rule may clip the group in its own coordinates, or replace the transform of a child
+        let rules = |element| {
+            ComputedStyles::default()
+                .with_style(element, &context.query_has_stylesheet_result)
+                .map_err(JobsError::ComputedStylesError)
+        };
+        if has_computed_style!(rules(element)?, ClipPath | Filter | Mask | Transform) {
+            return Ok(());
+        }
+        for child in element.children_iter() {
+            if has_computed_style!(rules(child)?, Transform)
+                || get_attribute!(child, Style).is_some_and(|style| {
+                    style.get(&PropertyId::Transform(VendorPrefix::None)).is_some()
+                })
+            {
+                return Ok(());
+            }
         }
 
         let Some(transform) = remove_attribute!(element, Transform) else {
@@ -199,6 +221,35 @@ fn move_group_attrs_to_elems() -> anyhow::Result<()> {
     </g>
     <use xlink:href="#c" transform="translate(-140)"/>
 </svg>"##
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn move_group_attrs_to_elems_css() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "moveGroupAttrsToElems": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- keep the transform of a group that a rule clips, and off children with one in css -->
+    <style>.a{clip-path:url(#c)}.b{transform:scale(2)}</style>
+    <g class="a" transform="scale(2)">
+        <path d="M0 0h9"/>
+    </g>
+    <g transform="scale(2)">
+        <path class="b" d="M0 0h9"/>
+    </g>
+    <g transform="scale(2)">
+        <path style="transform:scale(3)" d="M0 0h9"/>
+    </g>
+    <g transform="scale(2)">
+        <path d="M0 0h9"/>
+    </g>
+</svg>"#
         ),
     )?);
 

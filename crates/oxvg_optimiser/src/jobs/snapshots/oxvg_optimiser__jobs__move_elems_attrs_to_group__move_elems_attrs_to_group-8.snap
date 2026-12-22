@@ -1,0 +1,33 @@
+---
+source: crates/oxvg_optimiser/src/jobs/move_elems_attrs_to_group.rs
+expression: "test_config(r#\"{ \"moveElemsAttrsToGroup\": true }\"#,\nSome(r##\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- don't move what the style of the group would override -->\n    <g style=\"fill:red;font:12px serif\">\n        <text fill=\"blue\" font-size=\"20\" stroke=\"red\">a</text>\n        <text fill=\"blue\" font-size=\"20\" stroke=\"red\">b</text>\n    </g>\n    <!-- don't move a transform to a group with a clip in its style -->\n    <g style=\"clip-path:url(#a)\">\n        <g transform=\"translate(10 10)\"/>\n        <g transform=\"translate(10 10)\"/>\n    </g>\n    <!-- don't move attributes of an element that may be used elsewhere -->\n    <g>\n        <path id=\"b\" fill=\"red\" d=\"M0 0h9v9z\"/>\n        <path fill=\"red\" d=\"M9 9h9v9z\"/>\n    </g>\n    <use href=\"#b\" x=\"20\"/>\n    <!-- don't move `inherit`, nor a transform that is animated -->\n    <g fill=\"red\">\n        <path fill=\"inherit\" d=\"M0 0h9v9z\"/>\n        <path fill=\"inherit\" d=\"M9 9h9v9z\"/>\n    </g>\n    <g>\n        <g transform=\"scale(2)\"><animateTransform attributeName=\"transform\" to=\"1\" dur=\"1s\"/></g>\n        <g transform=\"scale(2)\"/>\n    </g>\n</svg>\"##),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- don't move what the style of the group would override -->
+    <g style="fill:red;font:12px serif" stroke="red">
+        <text fill="#00f" font-size="20px">a</text>
+        <text fill="#00f" font-size="20px">b</text>
+    </g>
+    <!-- don't move a transform to a group with a clip in its style -->
+    <g style="clip-path:url(#a)">
+        <g transform="translate(10 10)"/>
+        <g transform="translate(10 10)"/>
+    </g>
+    <!-- don't move attributes of an element that may be used elsewhere -->
+    <g>
+        <path id="b" fill="red" d="M0 0h9v9Z"/>
+        <path fill="red" d="M9 9h9v9Z"/>
+    </g>
+    <use href="#b" x="20"/>
+    <!-- don't move `inherit`, nor a transform that is animated -->
+    <g fill="red">
+        <path fill="inherit" d="M0 0h9v9Z"/>
+        <path fill="inherit" d="M9 9h9v9Z"/>
+    </g>
+    <g>
+        <g transform="scale(2)">
+            <animateTransform attributeName="transform" to="1" dur="1"/>
+        </g>
+        <g transform="scale(2)"/>
+    </g>
+</svg>
