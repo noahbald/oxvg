@@ -2,6 +2,7 @@ use std::{collections::HashSet, convert::Infallible, mem};
 
 use lightningcss::{
     properties::{Property, PropertyId},
+    selector::{Combinator, Component, Selector},
     vendor_prefix::VendorPrefix,
     visit_types,
     visitor::{Visit, VisitTypes},
@@ -66,11 +67,68 @@ impl<'input, 'arena> Visitor<'input, 'arena> for CollapseGroups {
     ) -> Result<PrepareOutcome, Self::Error> {
         if self.0 {
             context.query_has_stylesheet(document);
-            Ok(PrepareOutcome::none)
-        } else {
-            Ok(PrepareOutcome::skip)
+            let mut state = State::default();
+            for css in &context.query_has_stylesheet_result {
+                let Ok(()) = css.borrow_mut().visit(&mut state);
+            }
+            if state.depends_on_groups {
+                log::debug!("collapse_groups: skipping: a selector depends on groups");
+            } else {
+                state.start_with_context(document, context)?;
+            }
         }
+        Ok(PrepareOutcome::skip) // work done with `State`
     }
+}
+
+/// What the selectors of the stylesheets need of the groups.
+#[derive(Default)]
+struct State {
+    /// Whether one selects groups by their type or elements by their position.
+    depends_on_groups: bool,
+    /// The classes and ids they select by.
+    names: HashSet<String>,
+}
+
+impl<'input> lightningcss::visitor::Visitor<'input> for State {
+    type Error = Infallible;
+
+    fn visit_types(&self) -> VisitTypes {
+        visit_types!(SELECTORS)
+    }
+
+    fn visit_selector(&mut self, selector: &mut Selector<'input>) -> Result<(), Self::Error> {
+        for component in selector.iter_raw_match_order() {
+            match component {
+                Component::Class(name) | Component::ID(name) => {
+                    self.names.insert(name.to_string());
+                }
+                Component::LocalName(name) => {
+                    self.depends_on_groups |= &*name.lower_name.0 == "g";
+                }
+                Component::ExplicitUniversalType
+                | Component::Nth(_)
+                | Component::Combinator(
+                    Combinator::Child | Combinator::NextSibling | Combinator::LaterSibling,
+                ) => self.depends_on_groups = true,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+impl State {
+    /// Whether a rule may select the element by its id or a class.
+    fn is_selected(&self, element: Element) -> bool {
+        get_attribute!(element, Id).is_some_and(|id| self.names.contains(&**id))
+            || get_attribute!(element, Class)
+                .is_some_and(|class| class.iter().any(|name| self.names.contains(&**name)))
+    }
+}
+
+impl<'input, 'arena> Visitor<'input, 'arena> for State {
+    type Error = JobsError<'input>;
 
     fn exit_element(
         &self,
@@ -88,6 +146,10 @@ impl<'input, 'arena> Visitor<'input, 'arena> for CollapseGroups {
             return Ok(());
         }
 
+        if self.is_selected(element) {
+            log::debug!("collapse_groups: not moving attrs: a rule selects the group");
+            return Ok(());
+        }
         move_attributes_to_child(element, context);
         flatten_when_all_attributes_moved(element);
         Ok(())
@@ -139,15 +201,20 @@ fn move_attributes_to_child<'input, 'arena>(
         return;
     }
 
+    if element
+        .attributes()
+        .into_iter()
+        .any(|attr| has_animated_attr(first_child, attr.name().local_name()))
+    {
+        log::debug!("collapse_groups: not moving attrs: has animated_attr");
+        return;
+    }
+
     let mut removals = Vec::default();
     let first_child_attrs = first_child.attributes();
     for mut attr in attrs.into_iter_mut() {
         let name = attr.name().clone();
         let child_attr = first_child_attrs.get_named_item_mut(&name);
-        if has_animated_attr(first_child, name.local_name()) {
-            log::debug!("collapse_groups: canelled moves: has animated_attr");
-            return;
-        }
 
         removals.push(name);
         let Some(mut child_attr) = child_attr else {
@@ -179,6 +246,11 @@ fn move_attributes_to_child<'input, 'arena>(
         }
     }
 
+    // What refers to the group needs all that it sets
+    if removals.len() < element.attributes().len() && removals.contains(&AttrId::Id) {
+        first_child.remove_attribute(&AttrId::Id);
+        removals.retain(|name| *name != AttrId::Id);
+    }
     for attr in removals {
         element.remove_attribute(&attr);
     }
@@ -831,6 +903,60 @@ fn collapse_groups() -> anyhow::Result<()> {
         <path class="a" d="..."/>
     </g>
 </svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <style>.a{fill:red}#b{fill:red}</style>
+    <!-- Should preserve group that a rule selects -->
+    <g class="a">
+        <path fill="blue" d="..."/>
+    </g>
+    <g id="b">
+        <path fill="blue" d="..."/>
+    </g>
+    <!-- Should still collapse the others -->
+    <g class="c">
+        <path fill="blue" d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve all groups when a selector depends on them -->
+    <style>g{fill:red}</style>
+    <g>
+        <path d="..."/>
+    </g>
+</svg>"#
+        )
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "collapseGroups": true }"#,
+        Some(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should keep the id with a group that stays -->
+    <defs>
+        <g id="a" fill="red" style="stroke:red">
+            <path style="stroke-width:5" d="..."/>
+        </g>
+    </defs>
+    <use href="#a"/>
+    <!-- Should move nothing when an attribute is animated on the child -->
+    <g opacity=".5" fill="red">
+        <path d="...">
+            <animate attributeName="fill" to="blue" dur="1s"/>
+        </path>
+    </g>
+</svg>"##
         )
     )?);
 
