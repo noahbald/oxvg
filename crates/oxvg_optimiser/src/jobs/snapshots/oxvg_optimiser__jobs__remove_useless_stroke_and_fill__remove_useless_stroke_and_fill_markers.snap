@@ -1,0 +1,11 @@
+---
+source: crates/oxvg_optimiser/src/jobs/remove_useless_stroke_and_fill.rs
+expression: "test_config(r#\"{ \"removeUselessStrokeAndFill\": {} }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- keep the stroke-width, which scales markers -->\n    <path marker-start=\"url(#a)\" stroke-width=\"5\" d=\"M0 0h9v9\"/>\n    <path marker-mid=\"url(#a)\" stroke-width=\"5\" d=\"M0 0h9v9\"/>\n    <path marker-end=\"url(#a)\" stroke-width=\"5\" d=\"M0 0h9v9\"/>\n    <path stroke-width=\"5\" d=\"M0 0h9v9\"/>\n</svg>\"#),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- keep the stroke-width, which scales markers -->
+    <path marker-start="url(#a)" stroke-width="5" d="M0 0h9v9"/>
+    <path marker-mid="url(#a)" stroke-width="5" d="M0 0h9v9"/>
+    <path marker-end="url(#a)" stroke-width="5" d="M0 0h9v9"/>
+    <path d="M0 0h9v9"/>
+</svg>
