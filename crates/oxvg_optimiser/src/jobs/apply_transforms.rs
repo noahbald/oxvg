@@ -1,5 +1,5 @@
 use core::ops::Mul;
-use std::f64;
+use std::{collections::HashSet, f64};
 
 use lightningcss::properties::{
     svg::{SVGPaint, StrokeDasharray},
@@ -8,7 +8,7 @@ use lightningcss::properties::{
 use oxvg_ast::{
     element::Element,
     get_attribute, get_attribute_mut, get_computed_style, get_computed_style_css, has_attribute,
-    is_attribute,
+    has_computed_style, is_attribute, is_element,
     style::{ComputedStyle, ComputedStyles, Mode},
     visitor::{Context, PrepareOutcome, Visitor},
 };
@@ -86,8 +86,42 @@ impl<'input, 'arena> Visitor<'input, 'arena> for ApplyTransforms {
     ) -> Result<PrepareOutcome, Self::Error> {
         context.query_has_stylesheet(document);
         context.query_has_script(document);
-        Ok(PrepareOutcome::none)
+        State::new(self, document).start_with_context(document, context)?;
+        Ok(PrepareOutcome::skip) // work done with `State`
     }
+}
+
+struct State<'o> {
+    options: &'o ApplyTransforms,
+    /// The ids of the elements that `use` elements show.
+    used_ids: HashSet<String>,
+}
+
+impl<'o> State<'o> {
+    fn new(options: &'o ApplyTransforms, document: Element) -> Self {
+        let mut used_ids = HashSet::new();
+        for element in document.breadth_first().filter(|e| is_element!(e, Use)) {
+            for attr in element.attributes() {
+                if let Attr::Href(href) | Attr::XLinkHref(href) = attr.unaliased()
+                    && let Some(id) = href.trim().strip_prefix('#')
+                {
+                    used_ids.insert(id.to_string());
+                }
+            }
+        }
+        Self { options, used_ids }
+    }
+
+    /// Whether a `use` shows an ancestor of the element, which then may inherit from it.
+    fn is_used(&self, element: Element) -> bool {
+        !self.used_ids.is_empty()
+            && std::iter::successors(element.parent_element(), Element::parent_element)
+                .any(|parent| get_attribute!(parent, Id).is_some_and(|id| self.used_ids.contains(&**id)))
+    }
+}
+
+impl<'input, 'arena> Visitor<'input, 'arena> for State<'_> {
+    type Error = JobsError<'input>;
 
     fn element(
         &self,
@@ -147,7 +181,14 @@ impl<'input, 'arena> Visitor<'input, 'arena> for ApplyTransforms {
             log::debug!("run: another transform is applied to this element");
             return Ok(());
         }
-
+        if self.is_used(element) {
+            log::debug!("run: element may inherit from a use element");
+            return Ok(());
+        }
+        if has_reference(&computed_styles) {
+            log::debug!("run: element has a reference that isn't its attribute");
+            return Ok(());
+        }
         let stroke = get_computed_style!(computed_styles, Stroke);
         if matches!(
             stroke,
@@ -167,20 +208,21 @@ impl<'input, 'arena> Visitor<'input, 'arena> for ApplyTransforms {
         }
         let stroke_width = stroke_width.option().map(|(stroke_width, _)| stroke_width);
 
-        let css_transform: TransformList = transform.clone().into();
-        let Some(matrix) = css_transform.to_matrix() else {
-            log::debug!("run: cannot get matrix");
-            return Ok(());
-        };
-        let Some(matrix) = matrix.to_matrix2d() else {
+        let Some(matrix) = transform_to_slice(transform) else {
             log::debug!("run: cannot handle matrix");
             return Ok(());
         };
-        let matrix = matrix32_to_slice(&matrix);
 
         drop(transform_attr);
         if let Some((Inheritable::Defined(stroke), Mode::Static)) = stroke.option()
-            && self.apply_stroked(&matrix, &stroke, stroke_width, element)
+            && self.options.apply_stroked(
+                &matrix,
+                &stroke,
+                stroke_width,
+                element,
+                &computed_styles,
+                context,
+            )
         {
             return Ok(());
         }
@@ -188,23 +230,46 @@ impl<'input, 'arena> Visitor<'input, 'arena> for ApplyTransforms {
         let Some(mut d) = get_attribute_mut!(element, D) else {
             unreachable!();
         };
-        let path = &mut d.0;
-        apply_matrix_to_path_data(path, &matrix);
-        log::debug!("new d <- {path}");
+        apply_matrix_to_path_data(&mut d.0, &matrix);
+        log::debug!("new d <- {}", d.0);
         drop(d);
         element.remove_attribute(&AttrId::Transform);
         Ok(())
     }
 }
 
+/// Whether a paint, clip or the like applies that may be positioned in the coordinates of the
+/// path, also when a rule or an ancestor sets it, or a paint is `inherit`.
+fn has_reference(computed_styles: &ComputedStyles) -> bool {
+    has_computed_style!(
+        computed_styles,
+        ClipPath | Filter | Marker | MarkerEnd | MarkerMid | MarkerStart | Mask
+    ) || [
+        get_computed_style!(computed_styles, Fill),
+        get_computed_style!(computed_styles, Stroke),
+    ]
+    .iter()
+    .any(|paint| {
+        matches!(
+            paint,
+            ComputedStyle::Some((
+                Inheritable::Inherited | Inheritable::Defined(SVGPaint::Url { .. }),
+                _
+            ))
+        )
+    })
+}
+
 impl ApplyTransforms {
     #[allow(clippy::float_cmp, clippy::cast_possible_truncation)]
-    fn apply_stroked(
+    fn apply_stroked<'input, 'arena>(
         &self,
         matrix: &[f64; 6],
         stroke: &SVGPaint,
         stroke_width: Option<Inheritable<LengthPercentage>>,
-        element: Element,
+        element: Element<'input, 'arena>,
+        computed_styles: &ComputedStyles<'input>,
+        context: &Context<'input, 'arena, '_>,
     ) -> bool {
         if matches!(stroke, SVGPaint::None) {
             return false;
@@ -230,33 +295,74 @@ impl ApplyTransforms {
         if let Some(transform_precision) = self.transform_precision {
             scale = f64::round(scale * transform_precision) / transform_precision;
         }
-        if scale == 1.0 {
+        // A rotation, whose sine and cosine are rounded
+        if (scale - 1.0).abs() < 1e-6 {
             return false;
         }
         let scale = scale as f32;
 
+        if ComputedStyles::default()
+            .with_style(element, &context.query_has_stylesheet_result)
+            .map_or(true, |rules| {
+                has_computed_style!(rules, StrokeWidth | StrokeDashoffset | StrokeDasharray)
+            })
+        {
+            log::debug!("apply_stroked: a stylesheet would override the scaled attributes");
+            return true;
+        }
+        let dashoffset = get_computed_style!(computed_styles, StrokeDashoffset);
+        let dasharray = get_computed_style!(computed_styles, StrokeDasharray);
+        if matches!(
+            stroke_width,
+            Some(Inheritable::Inherited)
+        ) || matches!(
+            dashoffset,
+            ComputedStyle::Some((Inheritable::Inherited, _) | (_, Mode::Dynamic))
+                | ComputedStyle::Unparsed
+        ) || matches!(
+            dasharray,
+            ComputedStyle::Some((Inheritable::Inherited, _) | (_, Mode::Dynamic))
+                | ComputedStyle::Unparsed
+        ) {
+            log::debug!("apply_stroked: cannot handle inherit or dynamic dashes");
+            return true;
+        }
+
         let stroke_width = match stroke_width {
             Some(Inheritable::Defined(value)) => LengthPercentage(value.0.mul(scale)),
             // NOTE: Default stroke-width value is 1
-            None | Some(Inheritable::Inherited) => LengthPercentage::px(scale),
+            _ => LengthPercentage::px(scale),
         };
         element.set_attribute(Attr::StrokeWidth(Inheritable::Defined(stroke_width)));
 
-        if let Some(Inheritable::Defined(LengthPercentage(stroke_dashoffset))) =
-            get_attribute_mut!(element, StrokeDashoffset).as_deref_mut()
+        // The dashes may be inherited as well; with `pathLength` they don't depend on the scale
+        if !has_attribute!(element, PathLength)
+            && let Some((Inheritable::Defined(StrokeDasharray::Values(mut dasharray)), _)) =
+                dasharray.option()
         {
-            *stroke_dashoffset = stroke_dashoffset.clone().mul(scale);
-        }
-        if let Some(Inheritable::Defined(StrokeDasharray::Values(stroke_dasharray))) =
-            get_attribute_mut!(element, StrokeDasharray).as_deref_mut()
-        {
-            for dash in stroke_dasharray.iter_mut() {
+            for dash in &mut dasharray {
                 *dash = dash.clone().mul(scale);
+            }
+            element.set_attribute(Attr::StrokeDasharray(Inheritable::Defined(
+                StrokeDasharray::Values(dasharray),
+            )));
+            if let Some((Inheritable::Defined(LengthPercentage(dashoffset)), _)) =
+                dashoffset.option()
+            {
+                element.set_attribute(Attr::StrokeDashoffset(Inheritable::Defined(
+                    LengthPercentage(dashoffset.mul(scale)),
+                )));
             }
         }
 
         false
     }
+}
+
+fn transform_to_slice(transform: &SVGTransformList) -> Option<[f64; 6]> {
+    let css_transform: TransformList = transform.clone().into();
+    let matrix = css_transform.to_matrix()?.to_matrix2d()?;
+    Some(matrix32_to_slice(&matrix))
 }
 
 fn matrix32_to_slice(matrix: &Matrix<f32>) -> [f64; 6] {
@@ -437,7 +543,8 @@ fn transform_arc(cursor: [f64; 2], args: &mut [f64; 7], matrix: &[f64; 6]) {
             / std::f64::consts::PI;
     }
 
-    if (matrix[0] < 0.0) != (matrix[3] < 0.0) {
+    // A reflection turns the direction of the arc
+    if matrix[0] * matrix[3] < matrix[1] * matrix[2] {
         args[4] = 1.0 - args[4];
     }
 }
@@ -623,6 +730,67 @@ fn apply_transforms_stroked() -> anyhow::Result<()> {
             r##"<svg xmlns="http://www.w3.org/2000/svg">
     <path transform="scale(2)" d="M10 10h20v20h-20z" fill="none" stroke="#000" stroke-width="1"/>
 </svg>"##
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn apply_transforms_inherited() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "applyTransforms": {}, "convertPathData": {} }"#,
+        Some(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <!-- inherited dashes are scaled as well -->
+    <g stroke="black" stroke-dasharray="4 2" stroke-dashoffset="1">
+        <path transform="scale(2)" d="M2 2h40"/>
+    </g>
+    <!-- but not with `pathLength`, which they're relative to -->
+    <g stroke="black" stroke-dasharray="4 2">
+        <path pathLength="9" transform="scale(2)" d="M2 2h40"/>
+    </g>
+    <!-- a gradient or marker may be positioned in the path's own coordinates -->
+    <g fill="url(#a)">
+        <path transform="scale(2)" d="M2 2h40v9z"/>
+    </g>
+    <g marker-end="url(#a)">
+        <path transform="scale(2)" d="M2 2h40v9z"/>
+    </g>
+    <g fill="url(#a)">
+        <path fill="inherit" transform="scale(2)" d="M2 2h40v9z"/>
+    </g>
+    <!-- a path may inherit from a `use` -->
+    <defs>
+        <g id="b">
+            <path transform="scale(2)" d="M2 2h40"/>
+        </g>
+    </defs>
+    <use href="#b" stroke="black" stroke-width="5"/>
+    <!-- a rule would override the scaled width, but a rotation doesn't change it -->
+    <style>.c{stroke-width:5}.d{clip-path:url(#a)}</style>
+    <path class="c" stroke="black" transform="scale(2)" d="M2 2h40"/>
+    <path class="c" stroke="black" transform="rotate(90)" d="M2 2h40"/>
+    <path class="d" transform="scale(2)" d="M2 2h40v9z"/>
+    <!-- a rule wins over an attribute where they're inherited from, too -->
+    <g class="c" stroke="black" stroke-width="1">
+        <path transform="scale(2)" d="M2 2h40"/>
+    </g>
+</svg>"##
+        ),
+    )?);
+    insta::assert_snapshot!(test_config(
+        r#"{ "applyTransforms": {}, "convertPathData": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <!-- reflections turn arcs around, whichever way they're written -->
+    <path transform="matrix(0 1 1 0 0 0)" d="M10 20a9 5 0 0 1 14 3"/>
+    <path transform="rotate(90)scale(1 -1)" d="M10 20a9 5 0 0 1 14 3"/>
+    <path transform="scale(-1 1)" d="M-20 10a9 5 0 0 1 14 3"/>
+    <path transform="rotate(180)" d="M-20-10a9 5 0 0 1 14 3"/>
+</svg>"#
         ),
     )?);
 

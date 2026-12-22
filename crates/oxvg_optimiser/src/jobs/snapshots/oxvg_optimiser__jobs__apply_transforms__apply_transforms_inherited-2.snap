@@ -1,0 +1,11 @@
+---
+source: crates/oxvg_optimiser/src/jobs/apply_transforms.rs
+expression: "test_config(r#\"{ \"applyTransforms\": {}, \"convertPathData\": {} }\"#,\nSome(r##\"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\n    <!-- reflections turn arcs around, whichever way they're written -->\n    <path transform=\"matrix(0 1 1 0 0 0)\" d=\"M10 20a9 5 0 0 1 14 3\"/>\n    <path transform=\"rotate(90)scale(1 -1)\" d=\"M10 20a9 5 0 0 1 14 3\"/>\n    <path transform=\"scale(-1 1)\" d=\"M-20 10a9 5 0 0 1 14 3\"/>\n    <path transform=\"rotate(180)\" d=\"M-20-10a9 5 0 0 1 14 3\"/>\n</svg>\"##),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <!-- reflections turn arcs around, whichever way they're written -->
+    <path d="M20 10a5 9 0 0 0 3 14"/>
+    <path d="M20 10a5 9 0 0 0 3 14"/>
+    <path d="M20 10a5 9 90 0 0-14 3"/>
+    <path d="M20 10A5 9-90 0 1 6 7"/>
+</svg>
