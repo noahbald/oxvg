@@ -1822,6 +1822,11 @@ define_attrs! {
         name: "style",
         categories: AttributeGroup::Core,
     },
+    HTMLStyle(Style<'input>) {
+        prefix: HTML,
+        name: "style",
+        categories: AttributeGroup::Core,
+    },
     SurfaceScale(Number) {
         name: "surfaceScale",
         default: Number(1.0),
