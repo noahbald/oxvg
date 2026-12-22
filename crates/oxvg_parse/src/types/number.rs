@@ -19,8 +19,6 @@ impl<'input> Parse<'input> for f64 {
                 let exponent_cursor = input.cursor();
                 input.skip_matches(|char| matches!(char, '-' | '+'));
                 input.skip_matches(|char| char.is_ascii_digit());
-                input.skip_char('.');
-                input.skip_matches(|char| char.is_ascii_digit());
                 if exponent_cursor == input.cursor() {
                     return Err(Error::InvalidNumber);
                 }
@@ -95,6 +93,8 @@ fn float() {
     assert_eq!(f64::parse_string("-.01 text"), Err(Error::ExpectedDone));
     assert_eq!(f64::parse_string("-.01 4"), Err(Error::ExpectedDone));
     assert_eq!(f64::parse_string("1ex"), Err(Error::ExpectedDone));
+    // An exponent is an integer, so a point after it starts the next number
+    assert_eq!(f64::parse_string("1e2.5"), Err(Error::ExpectedDone));
     assert_eq!(f64::parse_string("1em"), Err(Error::ExpectedDone));
     assert_eq!(f64::parse_string("q"), Err(Error::InvalidNumber));
     assert_eq!(f64::parse_string(""), Err(Error::InvalidNumber));
