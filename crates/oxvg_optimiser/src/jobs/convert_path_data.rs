@@ -631,6 +631,17 @@ fn convert_path_data_join_arcs() -> anyhow::Result<()> {
         ),
     )?);
 
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertPathData": { "tolerance": { "positional": 0.1, "angular": 0.1, "precision": 1 } } }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+    <!-- also with a coarse tolerance -->
+    <path d="M10 10a5 5 0 0 1 5 5a5 5 0 0 1-5 5"/>
+    <path d="M12 5a1 1 0 1 1 0 2.001 1 1 0 0 1 0-2Z"/>
+</svg>"#
+        ),
+    )?);
+
     Ok(())
 }
 

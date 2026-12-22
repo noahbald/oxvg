@@ -334,7 +334,7 @@ impl Path {
                         // The ends of an arc that is nearly a full circle are so close that
                         // rounding them would move its center, so it's written as two
                         let sweep = previous.sweep_angle();
-                        if sweep.abs() > 2.0 * PI - tolerance.angular * 100.0
+                        if sweep.abs() > 2.0 * PI - tolerance.angular.max(0.1)
                             || previous.end_point() == start
                         {
                             let delta = PI.copysign(sweep);
