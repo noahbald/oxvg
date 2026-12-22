@@ -28,8 +28,11 @@ impl<'input> Path {
     ) -> Result<(), oxvg_parse::error::ParseError<'input>> {
         let list = &mut self.0;
 
-        while !input.is_empty() {
+        loop {
             input.skip_whitespace();
+            if input.is_empty() {
+                break;
+            }
             if !list.is_empty() {
                 input.skip_char(',');
                 input.skip_whitespace();
@@ -37,12 +40,14 @@ impl<'input> Path {
             let mut command_id = input
                 .try_parse(command::ID::parse)
                 .or_else(|_| {
-                    if let Some(last) = list.last() {
-                        Ok(command::ID::Implicit(Box::new(last.id().next_implicit())))
-                    } else if allow_implicit_start {
-                        Ok(command::ID::MoveTo)
-                    } else {
-                        Err(oxvg_parse::error::Error::Path(PathError::NoCommand))
+                    match list.last().map(|last| last.id().next_implicit()) {
+                        // `z` takes no numbers, so repeating it would never get past them
+                        Some(command::ID::ClosePath) => {
+                            Err(oxvg_parse::error::Error::Path(PathError::NoCommand))
+                        }
+                        Some(next) => Ok(command::ID::Implicit(Box::new(next))),
+                        None if allow_implicit_start => Ok(command::ID::MoveTo),
+                        None => Err(oxvg_parse::error::Error::Path(PathError::NoCommand)),
                     }
                 })
                 .map_err(|error| oxvg_parse::error::ParseError {
@@ -235,6 +240,15 @@ fn test_path_parse() {
 
     // Should error when args are missing
     assert!(Path::parse_string("m1").is_err());
+
+    // Should error at a number after `z`, which takes none
+    for path in ["M0 0z5", "M0 0h9zz5 5", "M0 0Z 1 1L3 3"] {
+        assert!(Path::parse_string(path).is_err());
+    }
+    assert_eq!(
+        Path::parse_string("M0 0h9z ").unwrap(),
+        Path::parse_string("M0 0h9z").unwrap()
+    );
 
     // Parse arc with decimals as separators
     insta::assert_snapshot!(Path::parse_string("m-0,1a20.8 20.8 0 0 0 5.2.6").unwrap());
