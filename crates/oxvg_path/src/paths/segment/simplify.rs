@@ -575,6 +575,11 @@ mod test {
 
     #[test]
     fn join_tiny_adjacent_arcs_complex_2() {
+        // Coarse enough for the first curve to be an arc
+        let tolerance = Tolerance {
+            precision: 1,
+            ..Tolerance::default()
+        };
         let svg_path = svg::Path(vec![
             svg::command::Data::MoveTo([956.5625, -57.34375]),
             svg::command::Data::CubicBezierBy([
@@ -595,15 +600,15 @@ mod test {
             ]),
         ]);
 
-        let mut path = Path::from_svg(&svg_path, &Tolerance::default());
+        let mut path = Path::from_svg(&svg_path, &tolerance);
         path.simplify(
             Options::JoinNodes | Options::ArcCurves | Options::SmartArcRounding,
-            &Tolerance::default(),
+            &tolerance,
         );
 
         assert_eq!(
-            path.to_svg(&Tolerance::default(), true).to_string(),
-            "M956.563-57.344a817863 817863 0 0 0 956.5-57.5 14866 14866 0 0 0 951.75-66.031"
+            path.to_svg(&tolerance, true).to_string(),
+            "M956.6-57.3a817863 817863 0 0 0 956.5-57.5c955.8-59.2 953.1-64.4 951.8-66"
         );
     }
 

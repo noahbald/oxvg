@@ -162,12 +162,12 @@ impl Ellipses {
         };
         let center = Point(center);
 
-        // validate circle
+        // validate circle, within 2.5 rounding steps, and on a small one within a part of its radius
         let radius = center.distance(start);
+        let max_distance = (tolerance.positional * radius).min(tolerance.precision().descale(2.5));
         if radius < 1e15
             && [0.25, 0.75].into_iter().all(|t| {
-                (curve.point_at_from(start, t).distance(center) - radius).abs()
-                    <= tolerance.positional * radius
+                (curve.point_at_from(start, t).distance(center) - radius).abs() <= max_distance
             })
         {
             Some(Self::new(center, Point::splat(radius), 0.0))
