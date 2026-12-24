@@ -40,8 +40,8 @@ use presentation::{
     ColorRendering, Cursor, Direction, Display, DominantBaseline, EnableBackground, FillRule,
     FilterList, Font, FontFamily, FontSize, FontSizeAdjust, FontStretch, FontStyle, FontVariant,
     FontWeight, GlyphOrientationHorizontal, GlyphOrientationVertical, ImageRendering, Kerning,
-    LengthOrNumber, LengthPercentage, Marker, Mask, Overflow, PaintOrder, PointerEvents, Position,
-    ShapeRendering, Spacing, StrokeDasharray, StrokeLinecap, StrokeLinejoin, TextAnchor,
+    LengthOrNumber, LengthPercentage, Marker, Mask, MaskType, Overflow, PaintOrder, PointerEvents,
+    Position, ShapeRendering, Spacing, StrokeDasharray, StrokeLinecap, StrokeLinejoin, TextAnchor,
     TextDecoration, TextRendering, UnicodeBidi, VectorEffect, Visibility, WritingMode,
 };
 use smallvec::SmallVec;
@@ -2470,12 +2470,11 @@ define_attrs! {
         categories: AttributeGroup::Presentation,
         info: AttributeInfo::PresentationNonInheritableGroupAttrs,
     },
-    // TODO: Add when atoms included in xml5ever::LocalNameStaticSet
-    // MaskType(MaskType) {
-    //     name: "mask-type",
-    //     categories: AttributeGroup::Presentation,
-    //     default: MaskType::Luminance,
-    // },
+    MaskType(MaskType) {
+        name: "mask-type",
+        categories: AttributeGroup::Presentation,
+        default: MaskType::Luminance,
+    },
     Opacity(Inheritable<Opacity>) {
         name: "opacity",
         categories: AttributeGroup::Presentation,

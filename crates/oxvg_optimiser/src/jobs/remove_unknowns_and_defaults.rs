@@ -578,3 +578,23 @@ fn remove_unknowns_and_defaults() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+/// Regression for <https://github.com/noahbald/oxvg/issues/368>
+#[test]
+fn remove_unknowns_and_defaults_keeps_mask_type_alpha() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    let input = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <mask id="m" mask-type="alpha"><path d="M0 0h12v24H0z"/></mask>
+  <path mask="url(#m)" fill="red" d="M0 0h24v24H0z"/>
+</svg>"#;
+
+    let output = test_config(r#"{ "removeUnknownsAndDefaults": {} }"#, Some(input))?;
+
+    assert!(
+        output.contains(r#"mask-type="alpha""#),
+        "expected mask-type=\"alpha\" to be preserved, got:\n{output}"
+    );
+
+    Ok(())
+}
