@@ -384,18 +384,7 @@ impl ConvertShapeToPath {
             return;
         };
 
-        let mut path = Path(vec![
-            Data::MoveTo([cx, cy - r]),
-            Data::ArcTo([r, r, 0.0, 1.0, 0.0, cx, cy + r]),
-            Data::Implicit(Box::new(Data::ArcTo([r, r, 0.0, 1.0, 0.0, cx, cy - r]))),
-            Data::ClosePath,
-        ]);
-        path.0.iter_mut().for_each(|d| {
-            d.args_mut()
-                .iter_mut()
-                .for_each(|d| *d = precision.round(*d));
-        });
-
+        let path = Self::two_halves([cx, cy], [r, r], precision);
         set_attribute!(element, D(path::Path(path, None)));
         element.remove_attribute(&AttrId::CXGeometry);
         element.remove_attribute(&AttrId::CYGeometry);
@@ -434,24 +423,27 @@ impl ConvertShapeToPath {
             return;
         };
 
-        let mut path = Path(vec![
-            Data::MoveTo([cx, cy - ry]),
-            Data::ArcTo([rx, ry, 0.0, 1.0, 0.0, cx, cy + ry]),
-            Data::Implicit(Box::new(Data::ArcTo([rx, ry, 0.0, 1.0, 0.0, cx, cy - ry]))),
-            Data::ClosePath,
-        ]);
-        path.0.iter_mut().for_each(|d| {
-            d.args_mut()
-                .iter_mut()
-                .for_each(|d| *d = precision.round(*d));
-        });
-
+        let path = Self::two_halves([cx, cy], [rx, ry], precision);
         set_attribute!(element, D(path::Path(path, None)));
         element.remove_attribute(&AttrId::CXGeometry);
         element.remove_attribute(&AttrId::CYGeometry);
         element.remove_attribute(&AttrId::RX);
         element.remove_attribute(&AttrId::RY);
         let _ = element.set_local_name(ElementId::Path, &info.allocator);
+    }
+
+    /// An ellipse as two arcs. Their vertical radius is half the distance of the rounded end
+    /// points: a longer one would move the center by much more than a rounding step.
+    fn two_halves([cx, cy]: [f64; 2], [rx, ry]: [f64; 2], precision: TolerancePrecision) -> Path {
+        let [cx, top, bottom] = [cx, cy - ry, cy + ry].map(|coord| precision.round(coord));
+        let half = TolerancePrecision(precision.0 * 10.0).round((bottom - top) / 2.0);
+        let rx = if rx == ry { half } else { precision.round(rx) };
+        Path(vec![
+            Data::MoveTo([cx, top]),
+            Data::ArcTo([rx, half, 0.0, 1.0, 0.0, cx, bottom]),
+            Data::Implicit(Box::new(Data::ArcTo([rx, half, 0.0, 1.0, 0.0, cx, top]))),
+            Data::ClosePath,
+        ])
     }
 }
 
@@ -585,6 +577,24 @@ fn convert_shape_to_path_children() -> anyhow::Result<()> {
     <ellipse rx="5" ry="5"><title>c</title></ellipse>
     <!-- and shapes whose attributes are animated -->
     <rect width="10" height="10"><animate attributeName="x" to="5" dur="1s"/></rect>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn convert_shape_to_path_radii() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertShapeToPath": { "convertArcs": true } }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- radii longer than half the distance of the end points would move the center -->
+    <circle cx="10" cy="10.0002" r="3.0006"/>
+    <ellipse cx="10" cy="10.0002" rx="5" ry="3.0006"/>
 </svg>"#
         ),
     )?);

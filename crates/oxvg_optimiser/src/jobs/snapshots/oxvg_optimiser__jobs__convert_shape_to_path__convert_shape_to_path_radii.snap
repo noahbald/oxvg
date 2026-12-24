@@ -1,0 +1,9 @@
+---
+source: crates/oxvg_optimiser/src/jobs/convert_shape_to_path.rs
+expression: "test_config(r#\"{ \"convertShapeToPath\": { \"convertArcs\": true } }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- radii longer than half the distance of the end points would move the center -->\n    <circle cx=\"10\" cy=\"10.0002\" r=\"3.0006\"/>\n    <ellipse cx=\"10\" cy=\"10.0002\" rx=\"5\" ry=\"3.0006\"/>\n</svg>\"#),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- radii longer than half the distance of the end points would move the center -->
+    <path d="M10 7A3.0005 3.0005 0 1 0 10 13.001 3.0005 3.0005 0 1 0 10 7Z"/>
+    <path d="M10 7A5 3.0005 0 1 0 10 13.001 5 3.0005 0 1 0 10 7Z"/>
+</svg>
