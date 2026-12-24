@@ -8,7 +8,7 @@ use oxvg_ast::{
 };
 use oxvg_collections::{
     attribute::{AttrId, path, presentation::LengthPercentage, uncategorised::Radius},
-    element::ElementId,
+    element::{ElementCategory, ElementId},
 };
 use oxvg_path::{
     Path,
@@ -19,6 +19,8 @@ use oxvg_path::{
 use serde::{Deserialize, Serialize};
 
 use crate::error::JobsError;
+
+use super::remove_deprecated_attrs::AttrStylesheet;
 
 #[cfg(feature = "wasm")]
 use tsify::Tsify;
@@ -80,6 +82,9 @@ impl<'input, 'arena> Visitor<'input, 'arena> for ConvertShapeToPath {
         let mut state = State {
             options: self,
             referenced_shapes: ReferencedShapes::empty(),
+            attributes_in_stylesheet: AttrStylesheet::extract(
+                &context.query_has_stylesheet_result,
+            )?,
         };
         for styles in &context.query_has_stylesheet_result {
             styles.borrow_mut().0.visit(&mut state)?;
@@ -91,9 +96,10 @@ impl<'input, 'arena> Visitor<'input, 'arena> for ConvertShapeToPath {
     }
 }
 
-struct State<'o> {
+struct State<'o, 'input> {
     options: &'o ConvertShapeToPath,
     referenced_shapes: ReferencedShapes,
+    attributes_in_stylesheet: AttrStylesheet<'input>,
 }
 
 bitflags! {
@@ -109,7 +115,7 @@ bitflags! {
     }
 }
 
-impl<'input> lightningcss::visitor::Visitor<'input> for State<'_> {
+impl<'input> lightningcss::visitor::Visitor<'input> for State<'_, 'input> {
     type Error = JobsError<'input>;
 
     fn visit_types(&self) -> lightningcss::visitor::VisitTypes {
@@ -124,6 +130,17 @@ impl<'input> lightningcss::visitor::Visitor<'input> for State<'_> {
         loop {
             for token in &mut iter {
                 let Component::LocalName(name) = token else {
+                    if matches!(
+                        token,
+                        Component::Is(_)
+                            | Component::Where(_)
+                            | Component::Any(..)
+                            | Component::Negation(_)
+                            | Component::Has(_)
+                    ) {
+                        // It may name any shape
+                        self.referenced_shapes = ReferencedShapes::all();
+                    }
                     continue;
                 };
                 match &*name.lower_name.0 {
@@ -145,7 +162,7 @@ impl<'input> lightningcss::visitor::Visitor<'input> for State<'_> {
     }
 }
 
-impl<'input, 'arena> Visitor<'input, 'arena> for State<'_> {
+impl<'input, 'arena> Visitor<'input, 'arena> for State<'_, 'input> {
     type Error = JobsError<'input>;
 
     fn element(
@@ -154,6 +171,22 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_> {
         context: &mut Context<'input, 'arena, '_>,
     ) -> Result<(), Self::Error> {
         let name = element.qual_name();
+        if self.attributes_in_stylesheet.contains_qual(&AttrId::D)
+            || element.attributes().into_iter().any(|attr| {
+                !ElementId::Path.is_permitted_attribute(attr.name())
+                    && self.attributes_in_stylesheet.contains_qual(attr.name())
+            })
+        {
+            log::debug!("not converting shape: a selector tells it from a path by an attribute");
+            return Ok(());
+        }
+        if element
+            .children_iter()
+            .any(|child| child.qual_name().categories().contains(ElementCategory::Animation))
+        {
+            log::debug!("not converting shape: its attributes may be animated");
+            return Ok(());
+        }
 
         let precision = Tolerance {
             precision: self.options.float_precision,
@@ -351,18 +384,7 @@ impl ConvertShapeToPath {
             return;
         };
 
-        let mut path = Path(vec![
-            Data::MoveTo([cx, cy - r]),
-            Data::ArcTo([r, r, 0.0, 1.0, 0.0, cx, cy + r]),
-            Data::Implicit(Box::new(Data::ArcTo([r, r, 0.0, 1.0, 0.0, cx, cy - r]))),
-            Data::ClosePath,
-        ]);
-        path.0.iter_mut().for_each(|d| {
-            d.args_mut()
-                .iter_mut()
-                .for_each(|d| *d = precision.round(*d));
-        });
-
+        let path = Self::two_halves([cx, cy], [r, r], precision);
         set_attribute!(element, D(path::Path(path, None)));
         element.remove_attribute(&AttrId::CXGeometry);
         element.remove_attribute(&AttrId::CYGeometry);
@@ -401,24 +423,27 @@ impl ConvertShapeToPath {
             return;
         };
 
-        let mut path = Path(vec![
-            Data::MoveTo([cx, cy - ry]),
-            Data::ArcTo([rx, ry, 0.0, 1.0, 0.0, cx, cy + ry]),
-            Data::Implicit(Box::new(Data::ArcTo([rx, ry, 0.0, 1.0, 0.0, cx, cy - ry]))),
-            Data::ClosePath,
-        ]);
-        path.0.iter_mut().for_each(|d| {
-            d.args_mut()
-                .iter_mut()
-                .for_each(|d| *d = precision.round(*d));
-        });
-
+        let path = Self::two_halves([cx, cy], [rx, ry], precision);
         set_attribute!(element, D(path::Path(path, None)));
         element.remove_attribute(&AttrId::CXGeometry);
         element.remove_attribute(&AttrId::CYGeometry);
         element.remove_attribute(&AttrId::RX);
         element.remove_attribute(&AttrId::RY);
         let _ = element.set_local_name(ElementId::Path, &info.allocator);
+    }
+
+    /// An ellipse as two arcs. Their vertical radius is half the distance of the rounded end
+    /// points: a longer one would move the center by much more than a rounding step.
+    fn two_halves([cx, cy]: [f64; 2], [rx, ry]: [f64; 2], precision: TolerancePrecision) -> Path {
+        let [cx, top, bottom] = [cx, cy - ry, cy + ry].map(|coord| precision.round(coord));
+        let half = TolerancePrecision(precision.0 * 10.0).round((bottom - top) / 2.0);
+        let rx = if rx == ry { half } else { precision.round(rx) };
+        Path(vec![
+            Data::MoveTo([cx, top]),
+            Data::ArcTo([rx, half, 0.0, 1.0, 0.0, cx, bottom]),
+            Data::Implicit(Box::new(Data::ArcTo([rx, half, 0.0, 1.0, 0.0, cx, top]))),
+            Data::ClosePath,
+        ])
     }
 }
 
@@ -532,6 +557,64 @@ fn convert_shape_to_path() -> anyhow::Result<()> {
     <style>circle{fill:red}</style>
     <ellipse cx="10" cy="10" rx="5" ry="4"/>
     <circle cx="10" cy="10" r="5"/>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn convert_shape_to_path_children() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertShapeToPath": { "convertArcs": true }, "convertEllipseToCircle": true }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- keep the children of a shape -->
+    <rect width="10" height="10"><title>a</title><desc>b</desc></rect>
+    <ellipse rx="5" ry="5"><title>c</title></ellipse>
+    <!-- and shapes whose attributes are animated -->
+    <rect width="10" height="10"><animate attributeName="x" to="5" dur="1s"/></rect>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn convert_shape_to_path_radii() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertShapeToPath": { "convertArcs": true } }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- radii longer than half the distance of the end points would move the center -->
+    <circle cx="10" cy="10.0002" r="3.0006"/>
+    <ellipse cx="10" cy="10.0002" rx="5" ry="3.0006"/>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn convert_shape_to_path_attribute_selectors() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertShapeToPath": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- keep shapes that a selector finds by an attribute a path doesn't have -->
+    <style>[points]{fill:red}</style>
+    <polygon points="10,10 20,20 10,20"/>
+    <!-- and convert the others -->
+    <rect width="10" height="10"/>
 </svg>"#
         ),
     )?);

@@ -1,0 +1,24 @@
+---
+source: crates/oxvg_optimiser/src/jobs/convert_shape_to_path.rs
+expression: "test_config(r#\"{ \"convertShapeToPath\": { \"convertArcs\": true }, \"convertEllipseToCircle\": true }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- keep the children of a shape -->\n    <rect width=\"10\" height=\"10\"><title>a</title><desc>b</desc></rect>\n    <ellipse rx=\"5\" ry=\"5\"><title>c</title></ellipse>\n    <!-- and shapes whose attributes are animated -->\n    <rect width=\"10\" height=\"10\"><animate attributeName=\"x\" to=\"5\" dur=\"1s\"/></rect>\n</svg>\"#),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- keep the children of a shape -->
+    <path d="M0 0H10V10H0Z">
+        <title>
+            a
+        </title>
+        <desc>
+            b
+        </desc>
+    </path>
+    <path d="M0-5A5 5 0 1 0 0 5 5 5 0 1 0 0-5Z">
+        <title>
+            c
+        </title>
+    </path>
+    <!-- and shapes whose attributes are animated -->
+    <rect width="10" height="10">
+        <animate attributeName="x" to="5" dur="1"/>
+    </rect>
+</svg>

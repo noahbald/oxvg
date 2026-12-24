@@ -5,7 +5,7 @@ use oxvg_ast::{
 };
 use oxvg_collections::{
     attribute::{presentation::LengthPercentage, uncategorised::Radius},
-    element::ElementId,
+    element::{ElementCategory, ElementId},
 };
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -56,6 +56,14 @@ impl<'input, 'arena> Visitor<'input, 'arena> for ConvertEllipseToCircle {
         context: &mut Context<'input, 'arena, '_>,
     ) -> Result<(), Self::Error> {
         if !is_element!(element, Ellipse) {
+            return Ok(());
+        }
+
+        if element
+            .children_iter()
+            .any(|child| child.qual_name().categories().contains(ElementCategory::Animation))
+        {
+            log::debug!("not converting ellipse: its radii may be animated");
             return Ok(());
         }
 
