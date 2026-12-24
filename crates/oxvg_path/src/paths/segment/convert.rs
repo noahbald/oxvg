@@ -6,7 +6,6 @@ use crate::{
         Arc, Curve, Point, QuadraticBezierTo, SmoothBezierTo, Tolerance, TolerancePrecision,
         ToleranceSquared,
     },
-    math::{self},
     paths::segment::{Data, IterStartCursorItem, Path, Segment},
 };
 
@@ -521,26 +520,6 @@ impl Path {
         arc_by[5] = by.x;
         arc_by[6] = by.y;
 
-        if smart_arc_rounding && let Some(saggita) = math::saggita(&arc_by, tolerance.positional) {
-            let mut p = precision.0;
-            let mut new_arc = arc_by;
-            while p >= 1.0 {
-                new_arc[0] = TolerancePrecision(p).round(arc_by[0]);
-                new_arc[1] = TolerancePrecision(p).round(arc_by[1]);
-                p /= 10.0;
-                let Some(saggita_new) = math::saggita(&new_arc, tolerance.positional) else {
-                    break;
-                };
-                if (saggita - saggita_new).abs() < tolerance.positional {
-                    arc_by = new_arc;
-                } else {
-                    break;
-                }
-            }
-            arc_to[0] = arc_by[0];
-            arc_to[1] = arc_by[1];
-        }
-
         let tangent = start_tangent_unit(arc);
         let min_by = Point::new(
             precision.round(precision.descale(tangent.x)),
@@ -561,6 +540,9 @@ impl Path {
             arc_to[5] = precision.round(arc_to[5]);
             arc_to[6] = precision.round(arc_to[6]);
         }
+        // Rounded apart, the end points may be further from each other in one than in the other
+        arc.round_radii(&mut arc_by, Point::ZERO, tolerance, smart_arc_rounding);
+        arc.round_radii(&mut arc_to, start, tolerance, smart_arc_rounding);
         let a_by = command::Data::ArcBy(arc_by);
         let a_to = command::Data::ArcTo(arc_to);
         compactest(previous, a_by, a_to, implicit, precision)
@@ -583,7 +565,10 @@ fn compactest_vec(
             }
         })
         .map(|mut d| {
-            d.round(precision);
+            // The arguments of arcs are rounded in `to_svg_arc`
+            if !matches!(d.id().as_explicit(), ID::ArcTo | ID::ArcBy) {
+                d.round(precision);
+            }
             d
         })
         .map(|d| {
@@ -885,6 +870,45 @@ mod test {
         let path = Path::from_svg(&path, &tolerance);
         let path = path.to_svg(&tolerance, true);
         assert_eq!(path.to_string().as_str(), "M6 10a6 4 10 1 0 8 0");
+    }
+
+    #[test]
+    fn arc_radii() {
+        for (source, expected) in [
+            // A semicircle, and radii too short for the chord
+            ("M0 0a8.5 8.5 0 0 1 17 0", "M0 0a1 1 0 0 1 17 0"),
+            ("M0 0a2 4 0 0 1 17 0", "M0 0a1 2 0 0 1 17 0"),
+            // A little over a semicircle, with radii that stay exact
+            (
+                "M18.092 6.071a8.5 8.5 0 1 0-12.02 12.021",
+                "M18.092 6.071a8.5 8.5 0 1 0-12.02 12.021",
+            ),
+            (
+                "M0 0A100.0004 5 0 0 1 199.86 0",
+                "M0 0a100 5 0 0 1 199.86 0",
+            ),
+            // Rounding the end points must not move the center
+            (
+                "M22.71139 24.03349A11.51744 11.51744 0 1 1 9.04874 5.48794",
+                "M22.711 24.033A11.517026 11.517026 0 1 1 9.049 5.488",
+            ),
+            // Nor must rounding the rotation of an ellipse
+            (
+                "M21.558157 23.971288A2.515074 11.892591 12.844698 1 1 18.466525 15.946182",
+                "M21.558 23.971a2.515245 11.8934 12.845 1 1-3.092-8.025",
+            ),
+            // Radii and a chord that round to zero
+            (
+                "M58.85 13.24A8.6e-05 8.6e-05 0 1 1 58.85000000000001 13.24",
+                "M58.85 13.24a.001.001 0 1 1 .001 0Z",
+            ),
+            (
+                "M1 1a.0004.0004 0 0 1 .0008 0",
+                "M1 1a.001.001 0 0 1 .001 0Z",
+            ),
+        ] {
+            assert_eq!(written_twice(source).0, expected);
+        }
     }
 
     #[test]
