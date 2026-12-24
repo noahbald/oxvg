@@ -1,0 +1,14 @@
+---
+source: crates/oxvg_optimiser/src/jobs/remove_hidden_elems.rs
+assertion_line: 828
+expression: "test_config(r#\"{ \"removeHiddenElems\": {} }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">\n  <defs>\n    <linearGradient id=\"Linear Gradient 1\"><stop stop-color=\"red\"/><stop offset=\"1\" stop-color=\"blue\"/></linearGradient>\n  </defs>\n  <path fill=\"url('#Linear Gradient 1')\" d=\"M0 0h24v24H0z\"/>\n</svg>\"#),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <defs>
+        <linearGradient id="Linear Gradient 1">
+            <stop stop-color="red"/>
+            <stop offset="1" stop-color="#00f"/>
+        </linearGradient>
+    </defs>
+    <path fill="url(&quot;#Linear Gradient 1&quot;)" d="M0 0h24v24H0Z"/>
+</svg>

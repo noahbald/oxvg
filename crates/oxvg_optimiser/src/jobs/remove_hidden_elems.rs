@@ -820,6 +820,26 @@ fn remove_hidden_elems() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Regression for <https://github.com/noahbald/oxvg/issues/367>.
+#[test]
+fn remove_hidden_elems_keeps_defs_referenced_by_id_with_whitespace() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "removeHiddenElems": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="Linear Gradient 1"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+  </defs>
+  <path fill="url('#Linear Gradient 1')" d="M0 0h24v24H0z"/>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
 #[test]
 fn remove_hidden_elems_external_references() -> anyhow::Result<()> {
     use crate::test_config;
