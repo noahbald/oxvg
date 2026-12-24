@@ -625,6 +625,8 @@ fn convert_path_data_join_arcs() -> anyhow::Result<()> {
     <path d="M61.823 54.048A30 30 0 0 1 107.178 14.797A30 30 0 1 1 62.014 54.278"/>
     <!-- or goes on past it -->
     <path d="M50 20A30 30 0 1 1 20 50A30 30 0 0 1 52 20.067"/>
+    <!-- a joined arc near a semicircle keeps its center, with more decimals for the radius -->
+    <path d="M15.313 23.534A12 12 0 0 1 6.795 1.188A12 12 0 0 1 8.888 .41"/>
     <!-- parts of a circle in the same direction are joined -->
     <path d="M10 10a5 5 0 0 1 5 5a5 5 0 0 1-5 5"/>
 </svg>"#

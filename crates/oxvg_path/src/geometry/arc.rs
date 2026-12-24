@@ -625,10 +625,9 @@ impl Arc {
         let end = self.end_point();
         let mut radii = self.radii();
         // Readers scale radii too short for the chord up to a semicircle, so
-        // short ones do where that moves the center less than rounding would
-        let moved = radii.len() * (self.sweep_angle() / 2.0).cos();
-        let rounding = radii.distance(radii.map(|radius| precision.round(radius)));
-        if moved * moved < *tolerance_squared + rounding * radii.len() {
+        // short ones do for one
+        let to_center = radii.len() * (self.sweep_angle() / 2.0).cos();
+        if to_center * to_center < *tolerance_squared {
             let mut scale = math::euclid_gcd_lossy(radii.x, radii.y, tolerance, precision).recip();
             while scale >= 1.0 {
                 scale /= 2.0;
@@ -648,6 +647,65 @@ impl Arc {
             end.x,
             end.y,
         ]
+    }
+
+    /// Rounds the radii and rotation of the arc's `A` command, whose end points are rounded.
+    ///
+    /// Near a semicircle, rounding the radii moves the center by much more than they change. So
+    /// they are fitted to the end points, with the decimals it takes to keep the arc in place:
+    /// more than the precision if needed, and on circles fewer when `shorten` is set.
+    pub(crate) fn round_radii(
+        &self,
+        arc_to: &mut [f64; 7],
+        start: Point,
+        tolerance: &Tolerance,
+        shorten: bool,
+    ) {
+        let precision = tolerance.precision();
+        let limit = tolerance.positional.max(precision.descale(2.0));
+        arc_to[2] = precision.round(arc_to[2]);
+
+        let radii = self.radii();
+        let chord =
+            (Point::new(arc_to[5], arc_to[6]) - start).rotate_radian(-arc_to[2].to_radians());
+        let half_chord_in = |r: Point| Point::new(chord.x / r.x, chord.y / r.y).len() / 2.0;
+        // The radius across the chord, where the center and the middle of the arc lie
+        let across = Point::new(-chord.y / radii.y, chord.x / radii.x);
+        let across = across / across.len();
+        let radius_across = |r: Point| Point::new(across.x * r.x, across.y * r.y).len();
+        // How far the arc bulges out from its chord, and how far when read with other radii
+        let to_center = (self.sweep_angle() / 2.0).cos();
+        let bulge = radius_across(radii) * (1.0 - to_center);
+        let fits = |r: Point| {
+            let half_chord = half_chord_in(r);
+            let bulge_in_radii = if half_chord < 1.0 {
+                1.0 - (1.0 - half_chord * half_chord).sqrt().copysign(to_center)
+            } else {
+                // Readers scale radii too short for the chord up to a semicircle
+                half_chord
+            };
+            (radius_across(r) * bulge_in_radii - bulge).abs() <= limit
+        };
+
+        let mut rounded = Point::new(precision.round(arc_to[0]), precision.round(arc_to[1]));
+        // Radii of a semicircle may be any that are too short
+        if half_chord_in(rounded) < 1.0 || !fits(rounded) {
+            let fitted = radii * to_center.hypot(half_chord_in(radii));
+            let fewest = if shorten && self.is_circle(tolerance) {
+                tolerance.precision.min(0)
+            } else {
+                tolerance.precision
+            };
+            for decimals in fewest..=tolerance.precision + 4 {
+                let scale = TolerancePrecision(10.0_f64.powi(decimals));
+                rounded = fitted.map(|radius| scale.round(radius));
+                if fits(rounded) {
+                    break;
+                }
+            }
+        }
+        arc_to[0] = rounded.x;
+        arc_to[1] = rounded.y;
     }
 
     /// For a curve that fits an arc with some tolerance, returns the equivalent arc.
