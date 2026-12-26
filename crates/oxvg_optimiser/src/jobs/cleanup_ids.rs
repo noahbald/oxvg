@@ -178,7 +178,7 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_, 'input, 'arena> {
         document: Element<'input, 'arena>,
         _context: &Context<'input, 'arena, '_>,
     ) -> Result<(), Self::Error> {
-        let remove = self.options.remove;
+        let CleanupIds { minify, remove, .. } = *self.options;
 
         let Some(root) = &document.find_element() else {
             return Ok(());
@@ -220,9 +220,10 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_, 'input, 'arena> {
                     generated_id.next();
                 }
                 if !is_attribute!(name, Id) {
-                    used_ids.insert(minified_id.clone());
+                    let id = if minify { &minified_id } else { referenced_id };
+                    used_ids.insert(id.clone());
                 }
-                if self.options.minify {
+                if minify {
                     log::debug!(
                         "CleanupIds::breakdown: updating url reference: {name:?}({referenced_id}) <-> {minified_id}"
                     );
@@ -248,9 +249,10 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State<'_, 'input, 'arena> {
                     generated_id.next();
                 }
                 if !is_attribute!(name, Id) {
-                    used_ids.insert(minified_id.clone());
+                    let id = if minify { &minified_id } else { referenced_id };
+                    used_ids.insert(id.clone());
                 }
-                if self.options.minify {
+                if minify {
                     log::debug!(
                         "CleanupIds::breakdown: updating id reference: {name:?}({referenced_id}) <-> {minified_id}"
                     );
@@ -1114,6 +1116,38 @@ fn cleanup_ids_check_rename() -> anyhow::Result<()> {
     <tref xlink:href="#test53"/>
 </svg>"##
         )
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn cleanup_ids_remove_without_minify() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "cleanupIds": { "remove": true, "minify": false } }"#,
+        Some(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <!-- Keep the original id of anything referenced, and remove the rest -->
+    <defs>
+        <clipPath id="clip"><path d="M0 0h1v1z"/></clipPath>
+        <linearGradient id="fill"/>
+        <linearGradient id="stroke"/>
+        <linearGradient id="encodé"/>
+        <path id="shape" d="M0 0h1v1z"/>
+        <path id="xlink" d="M0 0h1v1z"/>
+    </defs>
+    <g id="unused" clip-path="url(#clip)">
+        <path style="fill:url(#fill);stroke:url(#stroke)" d="M0 0h1v1z"/>
+        <path fill="url(#encod%C3%A9)" d="M0 0h1v1z"/>
+        <use href="#shape"/>
+        <use xlink:href="#xlink"/>
+    </g>
+    <!-- Unused, though it looks like a minified id -->
+    <circle id="a" r="4"/>
+</svg>"##
+        ),
     )?);
 
     Ok(())
