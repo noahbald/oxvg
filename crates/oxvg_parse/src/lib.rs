@@ -34,7 +34,7 @@ impl<'input> Parser<'input> {
     /// If the input has ended
     pub fn read(&mut self) -> Result<char, Error<'input>> {
         let current = self.current()?;
-        self.advance();
+        self.cursor += current.len_utf8();
         Ok(current)
     }
 
@@ -121,7 +121,7 @@ impl<'input> Parser<'input> {
 
     /// Moves the cursor forward the number of matching characters
     pub fn skip_char(&mut self, char: char) {
-        self.skip_internal(self.slice().trim_matches(char).len());
+        self.skip_matches(|c| c == char);
     }
 
     /// Moves the cursor forward the number of whitespace characters
