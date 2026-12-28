@@ -1,0 +1,13 @@
+---
+source: crates/oxvg_optimiser/src/jobs/convert_shape_to_path.rs
+expression: "test_config(r#\"{ \"convertShapeToPath\": {} }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- keep shapes that a selector finds by an attribute a path doesn't have -->\n    <style>[points]{fill:red}</style>\n    <polygon points=\"10,10 20,20 10,20\"/>\n    <!-- and convert the others -->\n    <rect width=\"10\" height=\"10\"/>\n</svg>\"#),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- keep shapes that a selector finds by an attribute a path doesn't have -->
+    <style>
+        [points]{fill:red}
+    </style>
+    <polygon points="10 10 20 20 10 20"/>
+    <!-- and convert the others -->
+    <path d="M0 0H10V10H0Z"/>
+</svg>

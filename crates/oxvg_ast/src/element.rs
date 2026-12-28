@@ -393,7 +393,8 @@ impl<'input, 'arena> Element<'input, 'arena> {
     }
 
     #[must_use = "The original element is defunct. The returned element should be used instead"]
-    /// Sets the local name of the element to a new one. Returns the new element.
+    /// Sets the local name of the element to a new one. Returns the new element, which takes
+    /// over the attributes and children.
     ///
     /// Note that this is usually done by replacing the element with a clone of itself, so
     /// references to the old element will be detached.
@@ -429,8 +430,14 @@ impl<'input, 'arena> Element<'input, 'arena> {
             #[cfg(feature = "range")]
             ranges: std::collections::HashMap::new(),
         });
+        let replacement = &*replacement;
+        replacement.first_child.set(self.first_child.take());
+        replacement.last_child.set(self.last_child.take());
+        for child in replacement.child_nodes_iter() {
+            child.parent.set(Some(replacement));
+        }
         self.replace_with(replacement);
-        Self(&*replacement)
+        Self(replacement)
     }
 
     /// Returns the element immediately following this one in it's parent's child list.
