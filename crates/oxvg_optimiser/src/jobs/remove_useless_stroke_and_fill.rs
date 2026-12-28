@@ -157,7 +157,12 @@ impl State<'_> {
             }
         });
 
-        if !is_stroke_width_zero && has_computed_style!(computed_styles, MarkerEnd) {
+        if !is_stroke_width_zero
+            && has_computed_style!(
+                computed_styles,
+                Marker | MarkerStart | MarkerMid | MarkerEnd
+            )
+        {
             log::debug!("skipping stroke removal, has marker");
             return;
         }
@@ -383,6 +388,26 @@ fn remove_useless_stroke_and_fill() -> anyhow::Result<()> {
     <g fill="none">
         <circle fill-opacity=".5" cx="60" cy="60" r="50"/>
     </g>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn remove_useless_stroke_and_fill_markers() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "removeUselessStrokeAndFill": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- keep the stroke-width, which scales markers -->
+    <path marker-start="url(#a)" stroke-width="5" d="M0 0h9v9"/>
+    <path marker-mid="url(#a)" stroke-width="5" d="M0 0h9v9"/>
+    <path marker-end="url(#a)" stroke-width="5" d="M0 0h9v9"/>
+    <path stroke-width="5" d="M0 0h9v9"/>
 </svg>"#
         ),
     )?);
