@@ -610,6 +610,63 @@ fn convert_path_data_open_segments() -> anyhow::Result<()> {
 }
 
 #[test]
+fn convert_path_data_join_arcs() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertPathData": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+    <!-- an arc and its way back aren't a full circle -->
+    <path d="M10 10a20 20 0 0 1 14 6a20 20 0 0 0-14-6Z"/>
+    <path d="M4 0c2.209 0 4 1.791 4 4c0-2.209-1.791-4-4-4Z"/>
+    <!-- two halves of a circle stay two when it doesn't quite end at its start -->
+    <path d="M12 5a1 1 0 1 1 0 2.001 1 1 0 0 1 0-2Z"/>
+    <path d="M61.823 54.048A30 30 0 0 1 107.178 14.797A30 30 0 1 1 62.014 54.278"/>
+    <!-- or goes on past it -->
+    <path d="M50 20A30 30 0 1 1 20 50A30 30 0 0 1 52 20.067"/>
+    <!-- a joined arc near a semicircle keeps its center, with more decimals for the radius -->
+    <path d="M15.313 23.534A12 12 0 0 1 6.795 1.188A12 12 0 0 1 8.888 .41"/>
+    <!-- parts of a circle in the same direction are joined -->
+    <path d="M10 10a5 5 0 0 1 5 5a5 5 0 0 1-5 5"/>
+</svg>"#
+        ),
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertPathData": { "tolerance": { "positional": 0.1, "angular": 0.1, "precision": 1 } } }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+    <!-- also with a coarse tolerance -->
+    <path d="M10 10a5 5 0 0 1 5 5a5 5 0 0 1-5 5"/>
+    <path d="M12 5a1 1 0 1 1 0 2.001 1 1 0 0 1 0-2Z"/>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
+fn convert_path_data_curves_to_arcs() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertPathData": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+    <!-- a quarter of a circle is an arc -->
+    <path d="M4 0c2.209 0 4 1.791 4 4"/>
+    <!-- half a unit beside a large circle isn't, however small a part of its radius that is -->
+    <path d="M0 0c196.4 0 384.5 100.3 488.9 265.5"/>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
 fn convert_path_data_single_point_segments() -> anyhow::Result<()> {
     use crate::test_config;
 

@@ -1,0 +1,10 @@
+---
+source: crates/oxvg_optimiser/src/jobs/convert_path_data.rs
+expression: "test_config(r#\"{ \"convertPathData\": {} }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 600\">\n    <!-- a quarter of a circle is an arc -->\n    <path d=\"M4 0c2.209 0 4 1.791 4 4\"/>\n    <!-- half a unit beside a large circle isn't, however small a part of its radius that is -->\n    <path d=\"M0 0c196.4 0 384.5 100.3 488.9 265.5\"/>\n</svg>\"#),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+    <!-- a quarter of a circle is an arc -->
+    <path d="M4 0a4 4 0 0 1 4 4"/>
+    <!-- half a unit beside a large circle isn't, however small a part of its radius that is -->
+    <path d="M0 0c196.4 0 384.5 100.3 488.9 265.5"/>
+</svg>

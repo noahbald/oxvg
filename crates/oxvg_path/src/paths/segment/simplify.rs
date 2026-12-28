@@ -331,14 +331,22 @@ impl Path {
                             current.set_end_point_memo(end_point);
                             *previous = current;
                         }
-                        if previous.sweep_angle().abs() > 2.0 * PI - tolerance.angular
+                        // The ends of an arc that is nearly a full circle are so close that
+                        // rounding them would move its center, so it's written as two
+                        let sweep = previous.sweep_angle();
+                        if sweep.abs() > 2.0 * PI - tolerance.angular.max(0.1)
                             || previous.end_point() == start
                         {
-                            let delta = PI.copysign(previous.sweep_angle());
+                            let delta = PI.copysign(sweep);
                             previous.set_sweep_angle(delta);
                             let mut next = previous.clone();
                             next.set_start_angle(previous.start_angle() + delta);
-                            next.set_sweep_angle(delta);
+                            // What is left of the arc: the other half, or less with a gap
+                            if (sweep.abs() - 2.0 * PI).abs() > tolerance.angular {
+                                next.set_sweep_angle(sweep - delta);
+                            } else {
+                                next.set_sweep_angle(delta);
+                            }
                             next.set_end_point_memo(current.end_point());
                             previous.set_end_point_memo(previous.end_point());
                             start = previous.end_point();
@@ -567,6 +575,11 @@ mod test {
 
     #[test]
     fn join_tiny_adjacent_arcs_complex_2() {
+        // Coarse enough for the first curve to be an arc
+        let tolerance = Tolerance {
+            precision: 1,
+            ..Tolerance::default()
+        };
         let svg_path = svg::Path(vec![
             svg::command::Data::MoveTo([956.5625, -57.34375]),
             svg::command::Data::CubicBezierBy([
@@ -587,15 +600,15 @@ mod test {
             ]),
         ]);
 
-        let mut path = Path::from_svg(&svg_path, &Tolerance::default());
+        let mut path = Path::from_svg(&svg_path, &tolerance);
         path.simplify(
             Options::JoinNodes | Options::ArcCurves | Options::SmartArcRounding,
-            &Tolerance::default(),
+            &tolerance,
         );
 
         assert_eq!(
-            path.to_svg(&Tolerance::default(), true).to_string(),
-            "M956.563-57.344a817863 817863 0 0 0 956.5-57.5 14866 14866 0 0 0 951.75-66.031"
+            path.to_svg(&tolerance, true).to_string(),
+            "M956.6-57.3a817863 817863 0 0 0 956.5-57.5c955.8-59.2 953.1-64.4 951.8-66"
         );
     }
 

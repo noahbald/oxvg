@@ -1,0 +1,9 @@
+---
+source: crates/oxvg_optimiser/src/jobs/convert_path_data.rs
+expression: "test_config(r#\"{ \"convertPathData\": { \"tolerance\": { \"positional\": 0.1, \"angular\": 0.1, \"precision\": 1 } } }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\">\n    <!-- also with a coarse tolerance -->\n    <path d=\"M10 10a5 5 0 0 1 5 5a5 5 0 0 1-5 5\"/>\n    <path d=\"M12 5a1 1 0 1 1 0 2.001 1 1 0 0 1 0-2Z\"/>\n</svg>\"#),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+    <!-- also with a coarse tolerance -->
+    <path d="M10 10a1 1 0 0 1 0 10"/>
+    <path d="M12 5a.5.5 0 0 1 0 2 .5.5 0 0 1 0-2Z"/>
+</svg>

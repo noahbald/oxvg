@@ -63,7 +63,8 @@ pub fn euclid_gcd_lossy(
         }
     }
 
-    precision.descale(u as f64)
+    // Both components may round to zero
+    precision.descale(u.max(1) as f64)
 }
 
 /// Returns the radius factor as defined by the SVG spec (F6.6.2)
