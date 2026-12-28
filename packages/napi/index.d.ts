@@ -1305,6 +1305,9 @@ export declare class Actor {
  */
 export declare function convertSvgoConfig(config?: Array<'preset-default' | {[K in keyof Jobs]: K | { name: K, params?: Jobs[K] }}[keyof Jobs]> | undefined | null): Jobs
 
+/** Returns {@see Options} with default values. */
+export declare function defaultOptions(): Options
+
 /**
  * Extends a preset. Omitted jobs keep their preset values. An own enumerable job set to `null` or `undefined` is disabled.
  *
@@ -1354,9 +1357,13 @@ export declare function extend(extend: Extends, config?: { [K in keyof Jobs]?: J
  * Or, pretty-print the output
  *
  * ```js
- * import { optimise } from "@oxvg/napi";
+ * import { optimise, defaultOptions } from "@oxvg/napi";
  *
- * const result = optimise(`<svg><rect/></svg>`, null, { indent: 4 });
+ * const result = optimise(
+ *   `<svg><rect/></svg>`,
+ *   null,
+ *   { ...defaultOptions(), indent: { type: "Space", space: 4 } },
+ * );
  * ```
  */
 export declare function optimise(svg: string, config?: Jobs | undefined | null, options?: Options | undefined | null): string

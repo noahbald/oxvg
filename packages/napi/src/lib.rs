@@ -14,6 +14,12 @@ use oxvg_optimiser::{Extends, Jobs};
 #[macro_use]
 extern crate napi_derive;
 
+#[napi]
+/// Returns {@see Options} with default values.
+pub fn default_options() -> Options {
+  Options::default()
+}
+
 fn validate_jobs_object(env: &Env, config: Option<Object>) -> napi::Result<Option<Jobs>> {
   if let Some(config) = config.as_ref()
     && let Some(invalid_key) = Object::keys(config)?
@@ -74,9 +80,13 @@ fn validate_jobs_object(env: &Env, config: Option<Object>) -> napi::Result<Optio
 /// Or, pretty-print the output
 ///
 /// ```js
-/// import { optimise } from "@oxvg/napi";
+/// import { optimise, defaultOptions } from "@oxvg/napi";
 ///
-/// const result = optimise(`<svg><rect/></svg>`, null, { indent: 4 });
+/// const result = optimise(
+///   `<svg><rect/></svg>`,
+///   null,
+///   { ...defaultOptions(), indent: { type: "Space", space: 4 } },
+/// );
 /// ```
 pub fn optimise(
   env: &Env,
