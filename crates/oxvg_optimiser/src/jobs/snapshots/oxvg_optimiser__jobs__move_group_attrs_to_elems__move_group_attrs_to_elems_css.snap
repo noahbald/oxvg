@@ -1,0 +1,22 @@
+---
+source: crates/oxvg_optimiser/src/jobs/move_group_attrs_to_elems.rs
+expression: "test_config(r#\"{ \"moveGroupAttrsToElems\": true }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- keep the transform of a group that a rule clips, and off children with one in css -->\n    <style>.a{clip-path:url(#c)}.b{transform:scale(2)}</style>\n    <g class=\"a\" transform=\"scale(2)\">\n        <path d=\"M0 0h9\"/>\n    </g>\n    <g transform=\"scale(2)\">\n        <path class=\"b\" d=\"M0 0h9\"/>\n    </g>\n    <g transform=\"scale(2)\">\n        <path style=\"transform:scale(3)\" d=\"M0 0h9\"/>\n    </g>\n    <g transform=\"scale(2)\">\n        <path d=\"M0 0h9\"/>\n    </g>\n</svg>\"#),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- keep the transform of a group that a rule clips, and off children with one in css -->
+    <style>
+        .a{clip-path:url(#c)}.b{transform:scale(2)}
+    </style>
+    <g class="a" transform="scale(2)">
+        <path d="M0 0h9"/>
+    </g>
+    <g transform="scale(2)">
+        <path class="b" d="M0 0h9"/>
+    </g>
+    <g transform="scale(2)">
+        <path style="transform:scale(3)" d="M0 0h9"/>
+    </g>
+    <g>
+        <path d="M0 0h9" transform="scale(2)"/>
+    </g>
+</svg>

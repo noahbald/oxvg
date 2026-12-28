@@ -1,13 +1,17 @@
 use std::collections::BTreeMap;
 
+use lightningcss::properties::PropertyId;
 use oxvg_ast::{
     element::Element,
-    get_attribute_mut, has_attribute, is_attribute, is_element,
+    get_attribute, get_attribute_mut, has_attribute, is_attribute, is_element,
     visitor::{Context, ContextFlags, PrepareOutcome, Visitor},
 };
-use oxvg_collections::attribute::{
-    Attr, AttrId, AttributeInfo,
-    inheritable::{self, Inheritable},
+use oxvg_collections::{
+    attribute::{
+        Attr, AttrId, AttributeInfo,
+        inheritable::{self, Inheritable},
+    },
+    content_type::ContentType,
 };
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -72,16 +76,29 @@ impl<'input, 'arena> Visitor<'input, 'arena> for MoveElemsAttrsToGroup {
             return Ok(());
         }
 
+        if element.children_iter().any(|e| has_attribute!(e, Id)) {
+            log::debug!("not moving attrs, a child may be used on its own");
+            return Ok(());
+        }
+
         let every_child_is_path = element
             .children_iter()
             .all(|e| e.qual_name().expected_attributes().contains(&AttrId::D));
         let mut common_attributes = get_common_attributes(element);
+        // On the group, its own style would override them
+        common_attributes.retain(|name, _| !is_styling(element, &[&**name.local_name()]));
 
         if
         // preserve for other jobs
         every_child_is_path
             // preserve for pass-through attributes
             || has_attribute!(element, Filter | ClipPath | Mask)
+            || is_styling(element, &["filter", "clip-path", "mask"])
+            // preserve what an animation replaces or adds to
+            || element.children_iter().any(|e| {
+                e.children_iter()
+                    .any(|e| is_element!(e, AnimateTransform | AnimateMotion))
+            })
         {
             common_attributes.remove(&AttrId::Transform);
         }
@@ -120,6 +137,13 @@ fn get_common_attributes<'input>(
         .filter(|a| {
             is_attribute!(a, Transform) || a.name().info().contains(AttributeInfo::Inheritable)
         })
+        // On the group, `inherit` would replace what it sets
+        .filter(|a| {
+            !matches!(
+                a.value(),
+                ContentType::Inheritable(Inheritable::Inherited)
+            )
+        })
         .map(|a| (a.name().clone(), a.clone()))
         .collect();
     parent.children_iter().for_each(|e| {
@@ -129,6 +153,25 @@ fn get_common_attributes<'input>(
     });
 
     common_attributes
+}
+
+/// Whether the `style` of the element sets one of the properties, also through a shorthand.
+fn is_styling(element: Element, names: &[&str]) -> bool {
+    get_attribute!(element, Style).is_some_and(|style| {
+        style.iter().any(|(property, _)| {
+            let id = property.property_id();
+            let longhands = id.longhands().unwrap_or_default();
+            names.contains(&id.name())
+                || longhands.iter().any(|id| names.contains(&id.name()))
+                || match id {
+                    PropertyId::All => true,
+                    // Not listed as their longhands
+                    PropertyId::Font => names.iter().any(|name| name.starts_with("font-")),
+                    PropertyId::Marker => names.iter().any(|name| name.starts_with("marker-")),
+                    _ => false,
+                }
+        })
+    })
 }
 
 impl Default for MoveElemsAttrsToGroup {
@@ -260,6 +303,39 @@ fn move_elems_attrs_to_group() -> anyhow::Result<()> {
         <rect x="19" y="12" width="14" height="6" rx="3" transform="rotate(31 19 12.79)"/>
     </g>
 </svg>"#
+        ),
+    )?);
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "moveElemsAttrsToGroup": true }"#,
+        Some(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- don't move what the style of the group would override -->
+    <g style="fill:red;font:12px serif">
+        <text fill="blue" font-size="20" stroke="red">a</text>
+        <text fill="blue" font-size="20" stroke="red">b</text>
+    </g>
+    <!-- don't move a transform to a group with a clip in its style -->
+    <g style="clip-path:url(#a)">
+        <g transform="translate(10 10)"/>
+        <g transform="translate(10 10)"/>
+    </g>
+    <!-- don't move attributes of an element that may be used elsewhere -->
+    <g>
+        <path id="b" fill="red" d="M0 0h9v9z"/>
+        <path fill="red" d="M9 9h9v9z"/>
+    </g>
+    <use href="#b" x="20"/>
+    <!-- don't move `inherit`, nor a transform that is animated -->
+    <g fill="red">
+        <path fill="inherit" d="M0 0h9v9z"/>
+        <path fill="inherit" d="M9 9h9v9z"/>
+    </g>
+    <g>
+        <g transform="scale(2)"><animateTransform attributeName="transform" to="1" dur="1s"/></g>
+        <g transform="scale(2)"/>
+    </g>
+</svg>"##
         ),
     )?);
 
