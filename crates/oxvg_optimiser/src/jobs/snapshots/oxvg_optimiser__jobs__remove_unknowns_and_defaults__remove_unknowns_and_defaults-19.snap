@@ -1,0 +1,13 @@
+---
+source: crates/oxvg_optimiser/src/jobs/remove_unknowns_and_defaults.rs
+expression: "test_config(r#\"{ \"removeUnknownsAndDefaults\": {} }\"#,\nSome(r##\"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\n    <!-- keep defaults and overrides where a `use` may pass on something else -->\n    <g stroke=\"black\">\n        <g id=\"a\">\n            <path stroke=\"black\" stroke-width=\"1\" d=\"M2 2h40\"/>\n        </g>\n    </g>\n    <use href=\"#a\" stroke=\"red\" stroke-width=\"5\"/>\n</svg>\"##),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <!-- keep defaults and overrides where a `use` may pass on something else -->
+    <g stroke="#000">
+        <g id="a">
+            <path stroke="#000" stroke-width="1" d="M2 2h40"/>
+        </g>
+    </g>
+    <use href="#a" stroke="red" stroke-width="5"/>
+</svg>

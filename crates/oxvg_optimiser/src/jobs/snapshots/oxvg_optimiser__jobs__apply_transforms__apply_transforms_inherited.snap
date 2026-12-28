@@ -1,0 +1,42 @@
+---
+source: crates/oxvg_optimiser/src/jobs/apply_transforms.rs
+expression: "test_config(r#\"{ \"applyTransforms\": {}, \"convertPathData\": {} }\"#,\nSome(r##\"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\n    <!-- inherited dashes are scaled as well -->\n    <g stroke=\"black\" stroke-dasharray=\"4 2\" stroke-dashoffset=\"1\">\n        <path transform=\"scale(2)\" d=\"M2 2h40\"/>\n    </g>\n    <!-- but not with `pathLength`, which they're relative to -->\n    <g stroke=\"black\" stroke-dasharray=\"4 2\">\n        <path pathLength=\"9\" transform=\"scale(2)\" d=\"M2 2h40\"/>\n    </g>\n    <!-- a gradient or marker may be positioned in the path's own coordinates -->\n    <g fill=\"url(#a)\">\n        <path transform=\"scale(2)\" d=\"M2 2h40v9z\"/>\n    </g>\n    <g marker-end=\"url(#a)\">\n        <path transform=\"scale(2)\" d=\"M2 2h40v9z\"/>\n    </g>\n    <g fill=\"url(#a)\">\n        <path fill=\"inherit\" transform=\"scale(2)\" d=\"M2 2h40v9z\"/>\n    </g>\n    <!-- a path may inherit from a `use` -->\n    <defs>\n        <g id=\"b\">\n            <path transform=\"scale(2)\" d=\"M2 2h40\"/>\n        </g>\n    </defs>\n    <use href=\"#b\" stroke=\"black\" stroke-width=\"5\"/>\n    <!-- a rule would override the scaled width, but a rotation doesn't change it -->\n    <style>.c{stroke-width:5}.d{clip-path:url(#a)}</style>\n    <path class=\"c\" stroke=\"black\" transform=\"scale(2)\" d=\"M2 2h40\"/>\n    <path class=\"c\" stroke=\"black\" transform=\"rotate(90)\" d=\"M2 2h40\"/>\n    <path class=\"d\" transform=\"scale(2)\" d=\"M2 2h40v9z\"/>\n    <!-- a rule wins over an attribute where they're inherited from, too -->\n    <g class=\"c\" stroke=\"black\" stroke-width=\"1\">\n        <path transform=\"scale(2)\" d=\"M2 2h40\"/>\n    </g>\n</svg>\"##),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <!-- inherited dashes are scaled as well -->
+    <g stroke="#000" stroke-dasharray="4 2" stroke-dashoffset="1">
+        <path d="M4 4h80" stroke-width="2" stroke-dasharray="8 4" stroke-dashoffset="2"/>
+    </g>
+    <!-- but not with `pathLength`, which they're relative to -->
+    <g stroke="#000" stroke-dasharray="4 2">
+        <path pathLength="9" d="M4 4h80" stroke-width="2"/>
+    </g>
+    <!-- a gradient or marker may be positioned in the path's own coordinates -->
+    <g fill="url(#a)">
+        <path transform="scale(2)" d="M2 2h40v9Z"/>
+    </g>
+    <g marker-end="url(#a)">
+        <path transform="scale(2)" d="M2 2h40v9Z"/>
+    </g>
+    <g fill="url(#a)">
+        <path fill="inherit" transform="scale(2)" d="M2 2h40v9Z"/>
+    </g>
+    <!-- a path may inherit from a `use` -->
+    <defs>
+        <g id="b">
+            <path transform="scale(2)" d="M2 2h40"/>
+        </g>
+    </defs>
+    <use href="#b" stroke="#000" stroke-width="5"/>
+    <!-- a rule would override the scaled width, but a rotation doesn't change it -->
+    <style>
+        .c{stroke-width:5px}.d{clip-path:url(#a)}
+    </style>
+    <path class="c" stroke="#000" transform="scale(2)" d="M2 2h40"/>
+    <path class="c" stroke="#000" d="M-2 2v40"/>
+    <path class="d" transform="scale(2)" d="M2 2h40v9Z"/>
+    <!-- a rule wins over an attribute where they're inherited from, too -->
+    <g class="c" stroke="#000" stroke-width="1">
+        <path d="M4 4h80" stroke-width="10"/>
+    </g>
+</svg>
