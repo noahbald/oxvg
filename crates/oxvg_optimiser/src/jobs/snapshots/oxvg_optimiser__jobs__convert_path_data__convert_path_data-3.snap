@@ -25,8 +25,8 @@ expression: "test_config(r#\"{ \"convertPathData\": {} }\"#,\nSome(r#\"<svg xmln
     <style>
         .linecap-round{stroke:#000;stroke-linecap:round}.linecap-butt{stroke:#000;stroke-linecap:butt}
     </style>
-    <path d="M0 0Z" stroke="#000" stroke-linecap="round"/>
-    <path d="M0 0Z" class="linecap-round"/>
+    <path d="M0 0v0" stroke="#000" stroke-linecap="round"/>
+    <path d="M0 0v0" class="linecap-round"/>
     <path d="" stroke="#000" stroke-linecap="butt"/>
     <path d="" class="linecap-butt"/>
 </svg>

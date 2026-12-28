@@ -7,5 +7,5 @@ expression: "test_config(r#\"{ \"convertPathData\": {} }\"#,\nSome(r#\"<svg xmln
     <style>
         .a,path{stroke-linecap:round}
     </style>
-    <path d="M10 10Z" stroke="#000" stroke-width="10"/>
+    <path d="M10 10v0" stroke="#000" stroke-width="10"/>
 </svg>

@@ -179,8 +179,8 @@ mod test {
         .unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::evenodd(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::evenodd(segment::Path::from_svg(&foreground));
 
         let output = background
             .intersection(&foreground)
@@ -200,8 +200,8 @@ mod test {
         .unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::evenodd(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::evenodd(segment::Path::from_svg(&foreground));
 
         let output = background.union(&foreground).to_svg(tolerance, false);
         assert_eq!(
@@ -219,8 +219,8 @@ mod test {
         .unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::evenodd(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::evenodd(segment::Path::from_svg(&foreground));
 
         let output = background.difference(&foreground).to_svg(tolerance, false);
         assert_eq!(
@@ -238,8 +238,8 @@ mod test {
         .unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::evenodd(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::evenodd(segment::Path::from_svg(&foreground));
 
         let output = background.xor(&foreground).to_svg(tolerance, false);
         assert_eq!(
@@ -254,8 +254,8 @@ mod test {
         let foreground = Path::parse_string("M5,5 L5,15 L15,15 L15,5 L5,5").unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground));
 
         let output = background.union(&foreground).to_svg(tolerance, false);
         assert_eq!(&output.to_string(), "M0 10V0h10v5h5v10H5v-5Z");
@@ -267,8 +267,8 @@ mod test {
         let foreground = Path::parse_string("M5,5 L5,15 L15,15 L15,5 L5,5").unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground));
 
         let output = background.union(&foreground).to_svg(tolerance, false);
         assert_eq!(output.to_string(), "M0 10V0h10v5h5v10H5v-5Z");
@@ -280,8 +280,8 @@ mod test {
         let foreground = Path::parse_string("m20 60Q35 35 50 60T60 100 T 20 60").unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground));
 
         let output = background.union(&foreground).to_svg(tolerance, false);
         assert_eq!(
@@ -296,8 +296,8 @@ mod test {
         let foreground = Path::parse_string("m60 70Q40 20 10 70T60 70").unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground));
 
         let output = background.union(&foreground).to_svg(tolerance, false);
         assert_eq!(
@@ -312,8 +312,8 @@ mod test {
         let foreground = Path::parse_string("M10 10a5 5 0 1 0 -10 0a5 5 0 1 0 10 0").unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground));
 
         let output = background.union(&foreground).to_svg(tolerance, false);
         assert_eq!(
@@ -328,8 +328,8 @@ mod test {
         let foreground = Path::parse_string("M10 10a5 5 0 1 0 -10 0a5 5 0 1 0 10 0").unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground));
 
         let output = background.union(&foreground).to_svg(tolerance, false);
         assert_eq!(
@@ -345,8 +345,8 @@ mod test {
             Path::parse_string("M5 10L10 0C20 10 10 10 13 13a5 5 0 0 1 -5 -5Z").unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground));
 
         let output = background.union(&foreground).to_svg(tolerance, false);
         assert_eq!(
@@ -361,8 +361,8 @@ mod test {
         let foreground = Path::parse_string("M10 10C15 10 10 5 15 7.5a5 5 0 1 0 -5 0h-5Z").unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground));
 
         let output = background.union(&foreground).to_svg(tolerance, false);
         assert_eq!(
@@ -378,8 +378,8 @@ mod test {
             Path::parse_string("M5 10L10 0C20 10 10 10 13 13a5 5 0 0 1 -5 -5Z").unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground));
 
         let output = background
             .intersection(&foreground)
@@ -396,8 +396,8 @@ mod test {
         let foreground = Path::parse_string("M10 10C15 10 10 5 15 7.5a5 5 0 1 0 -5 0h-5Z").unwrap();
 
         let tolerance = &Tolerance::default();
-        let background = bool::Path::nonzero(segment::Path::from_svg(&background, tolerance));
-        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground, tolerance));
+        let background = bool::Path::nonzero(segment::Path::from_svg(&background));
+        let foreground = bool::Path::nonzero(segment::Path::from_svg(&foreground));
 
         let output = background
             .intersection(&foreground)

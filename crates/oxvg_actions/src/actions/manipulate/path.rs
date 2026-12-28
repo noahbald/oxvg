@@ -98,7 +98,7 @@ impl<'input> Actor<'input, '_> {
             .collect();
         for path in paths {
             let d = get_attribute!(path, D).unwrap();
-            let segment_path = segment::Path::from_svg(&d, &Tolerance::default());
+            let segment_path = segment::Path::from_svg(&d);
             drop(d);
             let computed_styles = ComputedStyles::default()
                 .with_all(path, &styles)

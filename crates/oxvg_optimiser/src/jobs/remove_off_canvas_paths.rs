@@ -11,7 +11,7 @@ use oxvg_collections::attribute::{
 };
 use oxvg_path::{
     command::Data,
-    geometry::{Point, Tolerance},
+    geometry::Point,
     paths::segment::{self, Segment},
 };
 #[cfg(feature = "serde")]
@@ -128,7 +128,7 @@ impl<'input, 'arena> Visitor<'input, 'arena> for State {
         view_box_path_data.close();
         let view_box_path_data = segment::Path(vec![view_box_path_data]);
 
-        let segments = segment::Path::from_svg(&*path, &Tolerance::default());
+        let segments = segment::Path::from_svg(&*path);
         if !view_box_path_data.intersects(&segments) {
             element.remove();
         }
