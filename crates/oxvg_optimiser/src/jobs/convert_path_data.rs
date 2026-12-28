@@ -588,6 +588,33 @@ fn convert_path_data() -> anyhow::Result<()> {
 }
 
 #[test]
+fn convert_path_data_return_near_start() -> anyhow::Result<()> {
+    use crate::test_config;
+
+    insta::assert_snapshot!(test_config(
+        r#"{ "convertPathData": {} }"#,
+        Some(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="black">
+    <!-- curves and arcs that end at or near their start aren't straight -->
+    <path d="M10 10C20 10 10 20 10 10Z"/>
+    <path d="M10 10c17.26 1.92 17.32-1.66-.0005 0h20"/>
+    <path d="M20 40s-13.7123-20.5117 4.0619 6.3916"/>
+    <path d="M10 10a.4.4 0 1 0-.001 0Z"/>
+    <path d="M10 10a.025.025 0 1 1 .01 0"/>
+    <!-- nor are curves on a line that go further than their end -->
+    <path d="M10 10C20 10 20 10 11 10"/>
+    <!-- those that stay within tolerance of the line are -->
+    <path d="M10 10C11 10 12 10 13 10"/>
+    <path d="M10 10C10 10.0004 10.0004 10 10.0004 10H12"/>
+    <path d="M10 10a900 900 0 0 1 1 0"/>
+</svg>"#
+        ),
+    )?);
+
+    Ok(())
+}
+
+#[test]
 fn convert_path_data_open_segments() -> anyhow::Result<()> {
     use crate::test_config;
 

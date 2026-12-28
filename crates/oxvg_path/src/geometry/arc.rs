@@ -698,12 +698,11 @@ impl Arc {
     pub fn is_straight(&self, tolerance: &Tolerance) -> bool {
         self.radii().x < tolerance.positional
             || self.radii().y < tolerance.positional
-            || self
-                .start_point()
-                .cross(self.end_point(), self.mid_point())
-                .abs()
-                / self.start_point().distance(self.end_point()).max(1.0)
-                < tolerance.positional
+            || super::curve::distance_squared_to_segment(
+                self.mid_point(),
+                self.start_point(),
+                self.end_point(),
+            ) < *tolerance.square()
     }
 
     /// Returns the percentage as a number between `0.0` and `1.0` that the given point

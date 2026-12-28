@@ -285,15 +285,14 @@ impl Curve {
     ///
     /// assert!(Curve::new(Point::UNIT, Point::UNIT * 2.0, Point::UNIT * 3.0)
     ///   .is_straight(Point::ZERO, &Tolerance::default()));
+    /// // A loop ends where it starts, but isn't straight
+    /// assert!(!Curve::new(Point::X, Point::Y, Point::ZERO)
+    ///   .is_straight(Point::ZERO, &Tolerance::default()));
     /// ```
     pub fn is_straight(&self, start: Point, tolerance: &Tolerance) -> bool {
-        let chord = start.distance(self.end_point);
-        if chord < tolerance.positional {
-            return true;
-        }
-        let tolerance_scaled = tolerance.positional * chord;
-        start.cross(self.end_point, self.start_control).abs() < tolerance_scaled
-            && start.cross(self.end_point, self.end_control).abs() < tolerance_scaled
+        let tolerance_squared = *tolerance.square();
+        let (start_control, end_control) = self.control_point_distance_squared(start);
+        start_control < tolerance_squared && end_control < tolerance_squared
     }
 
     /// Returns various bezier forms of the curve.
@@ -348,8 +347,8 @@ impl Curve {
     pub fn control_point_distance_squared(&self, start: Point) -> (f64, f64) {
         let end = self.end_point;
         (
-            control_point_distance_squared(self.start_control, start, end),
-            control_point_distance_squared(self.end_control, start, end),
+            distance_squared_to_segment(self.start_control, start, end),
+            distance_squared_to_segment(self.end_control, start, end),
         )
     }
 
@@ -628,17 +627,18 @@ impl Curve {
     }
 }
 
-fn control_point_distance_squared(control: Point, start: Point, end: Point) -> f64 {
+/// Returns the squared distance of a point to the line segment from `start` to `end`.
+pub(super) fn distance_squared_to_segment(point: Point, start: Point, end: Point) -> f64 {
     let vector = end - start;
     let dot = vector.dot(vector);
     if dot == 0.0 {
-        return control.distance_squared(start);
+        return point.distance_squared(start);
     }
 
-    let t = ((control.x - start.x) * vector.x + (control.y - start.y) * vector.y) / dot;
+    let t = ((point.x - start.x) * vector.x + (point.y - start.y) * vector.y) / dot;
     let t = t.clamp(0.0, 1.0);
     let projection = Point::new(start.x + t * vector.x, start.y + t * vector.y);
-    control.distance_squared(projection)
+    point.distance_squared(projection)
 }
 
 impl CurveWithStart {
