@@ -419,6 +419,9 @@ macro_rules! define_attrs {
                         Ok(value) => Self::$attr(value),
                         Err(err) => {
                             log::debug!("failed to parse {}: {err:?}", stringify!($attr));
+                            if matches!(AttrId::$attr, AttrId::Id) && !value.trim().is_empty() {
+                                return Self::Id(core_attrs::NonWhitespace(value.trim().into()));
+                            }
                             Self::Unparsed {
                                 attr_id: AttrId::$attr,
                                 value: value.into(),
@@ -2881,5 +2884,21 @@ impl AttributeGroup {
                 },
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod id_whitespace {
+    use super::{Attr, AttrId};
+    use crate::attribute::core_attrs::NonWhitespace;
+
+    /// Regression for <https://github.com/noahbald/oxvg/issues/367>.
+    #[test]
+    fn id_containing_whitespace_is_parsed() {
+        let attr = Attr::new(AttrId::Id, "Linear Gradient 1");
+        assert!(matches!(
+            attr,
+            Attr::Id(NonWhitespace(value)) if &*value == "Linear Gradient 1"
+        ));
     }
 }
