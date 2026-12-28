@@ -1,0 +1,12 @@
+---
+source: crates/oxvg_optimiser/src/jobs/cleanup_ids.rs
+expression: "test_config(r#\"{ \"cleanupIds\": {} }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- a new id may be the old id of another reference in the same attribute -->\n    <defs>\n        <linearGradient id=\"b\"/>\n        <linearGradient id=\"a\"/>\n    </defs>\n    <path style=\"fill:url(#b);stroke:url(#a)\" d=\"M0 0h9v9z\"/>\n</svg>\"#),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- a new id may be the old id of another reference in the same attribute -->
+    <defs>
+        <linearGradient id="a"/>
+        <linearGradient id="b"/>
+    </defs>
+    <path style="fill:url(#a);stroke:url(#b)" d="M0 0h9v9Z"/>
+</svg>
