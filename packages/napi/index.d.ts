@@ -115,6 +115,179 @@ export interface InfoNapi {
 export type UIAction =
   | { type: 'Copy' }
   | { type: 'Dialog', heading: string, body: string }
+/** An XML node indention. */
+export type Indent =
+  | { type: 'None' }
+  | { type: 'Spaces', field0: number }
+  | { type: 'Tabs' }
+
+/** An XML writing options. */
+export interface Options {
+  /**
+   * Use single quote marks instead of double quote.
+   *
+   * # Examples
+   *
+   * Before:
+   *
+   * ```text
+   * <rect fill="red"/>
+   * ```
+   *
+   * After:
+   *
+   * ```text
+   * <rect fill='red'/>
+   * ```
+   *
+   * Default: disabled
+   */
+  useSingleQuote: boolean
+  /**
+   * Set XML nodes indention.
+   *
+   * Setting an indentation other than [`Indent::None`] will cause the writer
+   * to ignore `xml:space` values.
+   *
+   * # Examples
+   *
+   * `Indent::None`
+   * Before:
+   *
+   * ```text
+   * <svg>
+   *     <rect fill="red"/>
+   * </svg>
+   * ```
+   *
+   * After:
+   *
+   * ```text
+   * <svg><rect fill="red"/></svg>
+   * ```
+   *
+   * Default: None
+   */
+  indent: Indent
+  /**
+   * Set whether to trim whitespace around text.
+   *
+   * # Examples
+   *
+   * `TrimWhitespace::Auto`
+   *
+   * Before:
+   *
+   * ```text
+   * <svg>
+   *     <p> text </p>
+   * </svg>
+   * ```
+   *
+   * After:
+   *
+   * ```text
+   * <svg>
+   *     <p>text</p>
+   * </svg>
+   *
+   * Default: `Auto`
+   * ```
+   */
+  trimWhitespace: Space
+  /**
+   * Set XML attributes indention.
+   *
+   * # Examples
+   *
+   * `Indent::Spaces(2)`
+   *
+   * Before:
+   *
+   * ```text
+   * <svg>
+   *     <rect fill="red" stroke="black"/>
+   * </svg>
+   * ```
+   *
+   * After:
+   *
+   * ```text
+   * <svg>
+   *     <rect
+   *       fill="red"
+   *       stroke="black"/>
+   * </svg>
+   * ```
+   *
+   * Default: `None`
+   */
+  attributesIndent: Indent
+  /**
+   * Write self-closing tags when element is empty.
+   *
+   * # Examples
+   *
+   * Before:
+   *
+   * ```text
+   * <tag/>
+   * ```
+   *
+   * After:
+   *
+   * ```text
+   * <tag>
+   * </tag>
+   * ```
+   *
+   * Default: enabled
+   */
+  enableSelfClosing: boolean
+  /**
+   * Whether to minify while printing attributes and style content
+   *
+   * # Examples
+   *
+   * Before:
+   *
+   * ```text
+   * <tag width="10px" />
+   * ```
+   *
+   * After:
+   *
+   * ```text
+   * <tag width="10" />
+   * ```
+   *
+   * Default: true
+   */
+  minify: boolean
+}
+
+/** Post-processing of whitespace characters inside elements. */
+export declare enum Space {
+  /** Never modify whitespace characters from the original */
+  Never = 0,
+  /** Determine post-processing based on `xml:space` attributes */
+  Auto = 1,
+  /**
+   * Handle whitespace equivalent to `xml:space="default"`
+   *
+   * 1. Remove newline characters
+   * 2. Convert tab characters to spaces
+   * 3. Trim spaces
+   * 4. Collapse continuous spaces
+   */
+  Default = 2,
+  /**
+   * Handle whitespace equivalent to `xml:space="preserve"`
+   *
+   * 1. Convert newline and tab characters to spaces
+   */
+  Preserve = 3
+}
 /** r" Specifies which attribute groups an attribute may belong to */
 export declare class AttributeGroup {
   /** Convert from bits */
@@ -1109,7 +1282,7 @@ export declare class Actor {
    *
    * If serialization fails
    */
-  document(options?: SerializeOptions | undefined | null): string
+  document(options?: Options | undefined | null): string
 }
 
 /**
@@ -1132,10 +1305,12 @@ export declare class Actor {
 export declare function convertSvgoConfig(config?: Array<'preset-default' | {[K in keyof Jobs]: K | { name: K, params?: Jobs[K] }}[keyof Jobs]> | undefined | null): Jobs
 
 /**
- * Returns the given config with omitted options replaced with the config provided by `extends`.
- * I.e. acts like `{ ...extends, ...config }`
+ * Extends a preset. Omitted jobs keep their preset values. An own enumerable job set to `null` or `undefined` is disabled.
+ *
+ * # Errors
+ * Returns an error if the configuration cannot be read as job options.
  */
-export declare function extend(extend: Extends, config?: Jobs | undefined | null): Jobs
+export declare function extend(extend: Extends, config?: { [K in keyof Jobs]?: Jobs[K] | null | undefined } | undefined | null): Jobs
 
 /**
  * Indentation preset for XML nodes and attributes.
@@ -1194,33 +1369,10 @@ export type Indent = /** Do not add indentation or newlines */
  * const result = optimise(`<svg><rect/></svg>`, null, { indent: 4 });
  * ```
  */
-export declare function optimise(svg: string, config?: Jobs | undefined | null, options?: SerializeOptions | undefined | null): string
+export declare function optimise(svg: string, config?: Jobs | undefined | null, options?: Options | undefined | null): string
 
-/** Options that control how the output SVG document is serialized. */
-export interface SerializeOptions {
-  /** Use single quote marks instead of double quote. */
-  useSingleQuote?: boolean
-  /** Set XML nodes indentation (number of spaces, `"Tabs"`, or `"None"`). */
-  indent?: number | Indent
-  /** Set whether to trim whitespace around text. */
-  trimWhitespace?: Space
-  /** Set XML attributes indentation (number of spaces, `"Tabs"`, or `"None"`). */
-  attributesIndent?: number | Indent
-  /** Write self-closing tags when element is empty. */
-  enableSelfClosing?: boolean
-  /** Whether to minify while printing attributes and style content. */
-  minify?: boolean
-}
-
-/** Set whether to trim whitespace around text. */
-export type Space = /** Never modify whitespace characters from the original */
-'Never'|
-/** Determine post-processing based on `xml:space` attributes */
-'Auto'|
-/** Handle whitespace equivalent to default `xml:space` behaviour */
-'Default'|
-/** Handle whitespace equivalent to preserve `xml:space` behaviour */
-'Preserve';
+/** @see {optimise} */
+export declare function optimize(svg: string, config?: Jobs | undefined | null, options?: Options | undefined | null): string
 /**
  * Adds attributes to SVG elements in the document. This is not an optimisation
  * and will increase the size of SVG documents.
@@ -2210,6 +2362,12 @@ export interface RemoveElementsByAttr {
 
 /**
  * Removes empty attributes from elements when safe to do so.
+ *
+ * # Differences to SVGO
+ *
+ * SVGO removes unknown empty attributes, such as `rdf:about` on `cc:Work`,
+ * and some whose empty value means something, such as `xml:lang`. We keep
+ * both.
  *
  * # Correctness
  *

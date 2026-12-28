@@ -1,7 +1,7 @@
 //! NAPI bindings for OXVG
 use napi::{
   Env, Error, JsValue, Status,
-  bindgen_prelude::{Either, FromNapiValue, Object, Unknown},
+  bindgen_prelude::{FromNapiValue, JsObjectValue, Object, Unknown},
 };
 use oxvg_actions::{Action, ActionNapi, DerivedState, DerivedStateNapi};
 use oxvg_ast::{
@@ -9,7 +9,6 @@ use oxvg_ast::{
   parse::roxmltree::{parse, parse_tree_with_allocator},
   serialize::{Node as _, Options},
   visitor::Info,
-  xmlwriter::Space,
 };
 use oxvg_optimiser::{Extends, Jobs};
 #[macro_use]
@@ -27,14 +26,6 @@ pub enum Indent {
   None,
   /// Indent using tab characters
   Tabs,
-}
-
-fn resolve_indent(indent: Either<u8, Indent>) -> oxvg_ast::xmlwriter::Indent {
-  match indent {
-    Either::A(spaces) => oxvg_ast::xmlwriter::Indent::Spaces(spaces),
-    Either::B(Indent::None) => oxvg_ast::xmlwriter::Indent::None,
-    Either::B(Indent::Tabs) => oxvg_ast::xmlwriter::Indent::Tabs,
-  }
 }
 
 fn validate_jobs_object(env: &Env, config: Option<Object>) -> napi::Result<Option<Jobs>> {
@@ -105,7 +96,7 @@ pub fn optimise(
   env: &Env,
   svg: String,
   #[napi(ts_arg_type = "Jobs | undefined | null")] config: Option<Object>,
-  options: Option<SerializeOptions>,
+  options: Option<Options>,
 ) -> napi::Result<String> {
   let config = validate_jobs_object(env, config)?.unwrap_or_default();
   let options = options.map_or_default(Into::into);
@@ -126,8 +117,9 @@ pub fn optimize(
   env: &Env,
   svg: String,
   #[napi(ts_arg_type = "Jobs | undefined | null")] config: Option<Object>,
+  options: Option<Options>,
 ) -> napi::Result<String> {
-  optimise(env, svg, config)
+  optimise(env, svg, config, options)
 }
 
 #[napi]
@@ -718,7 +710,7 @@ impl Actor {
   ///
   /// If serialization fails
   #[napi]
-  pub fn document(&self, options: Option<SerializeOptions>) -> napi::Result<String> {
+  pub fn document(&self, options: Option<Options>) -> napi::Result<String> {
     self
       .actor
       .root

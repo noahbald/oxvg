@@ -24,6 +24,7 @@ markup5ever = [
   "dep:tendril",
   "dep:xml5ever",
 ]
+napi = ["dep:napi", "dep:napi-derive"]
 parse = ["oxvg_collections/parse"]
 # Includes a parser that uses roxmltree
 roxmltree = ["parse", "dep:roxmltree"]
@@ -58,6 +59,8 @@ derive-where = { workspace = true }
 itertools = { workspace = true }
 lightningcss = { workspace = true }
 log = { workspace = true }
+napi = { workspace = true, optional = true }
+napi-derive = { workspace = true, optional = true }
 paste = { workspace = true }
 precomputed-hash = { workspace = true, optional = true }
 roxmltree = { workspace = true, optional = true }

@@ -67,7 +67,6 @@ fn main() -> Result {
 ```
 */
 
-#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![warn(missing_copy_implementations)]
 
@@ -90,6 +89,7 @@ pub type Result = result::Result<(), XmlWriterError>;
 /// Post-processing of whitespace characters inside elements.
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "napi", napi)]
 pub enum Space {
     /// Never modify whitespace characters from the original
     Never,
@@ -110,6 +110,7 @@ pub enum Space {
 
 /// An XML node indention.
 #[derive(Clone, Copy, PartialEq, Debug)]
+#[cfg_attr(feature = "napi", napi)]
 pub enum Indent {
     /// Disable indention and new lines.
     None,
@@ -162,6 +163,7 @@ impl clap::builder::TypedValueParser for IndentParser {
 
 /// An XML writing options.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "napi", napi(object))]
 pub struct Options {
     /// Use single quote marks instead of double quote.
     ///

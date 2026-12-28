@@ -2286,6 +2286,8 @@ dependencies = [
  "itertools 0.15.0",
  "lightningcss",
  "log",
+ "napi",
+ "napi-derive",
  "oxvg_collections",
  "oxvg_path",
  "oxvg_serialize",
