@@ -14,20 +14,6 @@ use oxvg_optimiser::{Extends, Jobs};
 #[macro_use]
 extern crate napi_derive;
 
-#[napi(string_enum)]
-#[derive(Debug, Default, Clone, Copy)]
-/// Indentation preset for XML nodes and attributes.
-///
-/// Use a number (`0..=255`) for space indentation, `"Tabs"` for tab indentation,
-/// or `"None"` to disable indentation.
-pub enum Indent {
-  /// Do not add indentation or newlines
-  #[default]
-  None,
-  /// Indent using tab characters
-  Tabs,
-}
-
 fn validate_jobs_object(env: &Env, config: Option<Object>) -> napi::Result<Option<Jobs>> {
   if let Some(config) = config.as_ref()
     && let Some(invalid_key) = Object::keys(config)?

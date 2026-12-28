@@ -706,7 +706,6 @@ module.exports.ElementCategory = nativeBinding.ElementCategory
 module.exports.Actor = nativeBinding.Actor
 module.exports.convertSvgoConfig = nativeBinding.convertSvgoConfig
 module.exports.extend = nativeBinding.extend
-module.exports.Indent = nativeBinding.Indent
 module.exports.optimise = nativeBinding.optimise
 module.exports.optimize = nativeBinding.optimize
 module.exports.Extends = nativeBinding.Extends

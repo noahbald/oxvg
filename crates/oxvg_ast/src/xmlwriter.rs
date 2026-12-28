@@ -115,7 +115,10 @@ pub enum Indent {
     /// Disable indention and new lines.
     None,
     /// Indent with spaces. Preferred range is 0..4.
-    Spaces(u8),
+    Spaces {
+        /// The number of spaces.
+        spaces: u8,
+    },
     /// Indent with tabs.
     Tabs,
 }
@@ -143,7 +146,7 @@ impl clap::builder::TypedValueParser for IndentParser {
     ) -> result::Result<Self::Value, clap::Error> {
         let spaces = clap::value_parser!(u8);
         if let Ok(spaces) = spaces.parse_ref(cmd, arg, value) {
-            return Ok(Indent::Spaces(spaces));
+            return Ok(Indent::Spaces { spaces });
         }
         let error_raw = "Valid pretty index values are `none`, `tabs`, or a number";
         match value.to_str() {
@@ -320,7 +323,7 @@ impl Options {
     /// add readable whitespace in attribute values.
     pub fn pretty() -> Self {
         Options {
-            indent: Indent::Spaces(4),
+            indent: Indent::Spaces { spaces: 4 },
             minify: false,
             ..Options::default()
         }
@@ -1107,8 +1110,8 @@ impl<'input, W: Write> XmlWriter<'input, W> {
         for _ in 0..depth {
             match indent {
                 Indent::None => {}
-                Indent::Spaces(n) => {
-                    for _ in 0..n {
+                Indent::Spaces { spaces } => {
+                    for _ in 0..spaces {
                         self.fmt_writer.writer.write_all(b" ")?;
                     }
                 }

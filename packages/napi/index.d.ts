@@ -118,8 +118,9 @@ export type UIAction =
 /** An XML node indention. */
 export type Indent =
   | { type: 'None' }
-  | { type: 'Spaces', field0: number }
-  | { type: 'Tabs' }
+  | { type: 'Spaces', /** The number of spaces. */
+spaces: number }
+| { type: 'Tabs' }
 
 /** An XML writing options. */
 export interface Options {
@@ -1311,17 +1312,6 @@ export declare function convertSvgoConfig(config?: Array<'preset-default' | {[K 
  * Returns an error if the configuration cannot be read as job options.
  */
 export declare function extend(extend: Extends, config?: { [K in keyof Jobs]?: Jobs[K] | null | undefined } | undefined | null): Jobs
-
-/**
- * Indentation preset for XML nodes and attributes.
- *
- * Use a number (`0..=255`) for space indentation, `"Tabs"` for tab indentation,
- * or `"None"` to disable indentation.
- */
-export type Indent = /** Do not add indentation or newlines */
-'None'|
-/** Indent using tab characters */
-'Tabs';
 
 /**
  * Optimise an SVG document using the provided config and serialization options
