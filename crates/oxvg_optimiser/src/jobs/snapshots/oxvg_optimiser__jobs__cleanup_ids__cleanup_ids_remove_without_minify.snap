@@ -1,0 +1,25 @@
+---
+source: crates/oxvg_optimiser/src/jobs/cleanup_ids.rs
+expression: "test_config(r#\"{ \"cleanupIds\": { \"remove\": true, \"minify\": false } }\"#,\nSome(r##\"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">\n    <!-- Keep the original id of anything referenced, and remove the rest -->\n    <defs>\n        <clipPath id=\"clip\"><path d=\"M0 0h1v1z\"/></clipPath>\n        <linearGradient id=\"fill\"/>\n        <linearGradient id=\"stroke\"/>\n        <linearGradient id=\"encodé\"/>\n        <path id=\"shape\" d=\"M0 0h1v1z\"/>\n        <path id=\"xlink\" d=\"M0 0h1v1z\"/>\n    </defs>\n    <g id=\"unused\" clip-path=\"url(#clip)\">\n        <path style=\"fill:url(#fill);stroke:url(#stroke)\" d=\"M0 0h1v1z\"/>\n        <path fill=\"url(#encod%C3%A9)\" d=\"M0 0h1v1z\"/>\n        <use href=\"#shape\"/>\n        <use xlink:href=\"#xlink\"/>\n    </g>\n    <!-- Unused, though it looks like a minified id -->\n    <circle id=\"a\" r=\"4\"/>\n</svg>\"##),)?"
+---
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <!-- Keep the original id of anything referenced, and remove the rest -->
+    <defs>
+        <clipPath id="clip">
+            <path d="M0 0h1v1Z"/>
+        </clipPath>
+        <linearGradient id="fill"/>
+        <linearGradient id="stroke"/>
+        <linearGradient id="encodé"/>
+        <path id="shape" d="M0 0h1v1Z"/>
+        <path id="xlink" d="M0 0h1v1Z"/>
+    </defs>
+    <g clip-path="url(#clip)">
+        <path style="fill:url(#fill);stroke:url(#stroke)" d="M0 0h1v1Z"/>
+        <path fill="url(#encod%C3%A9)" d="M0 0h1v1Z"/>
+        <use href="#shape"/>
+        <use xlink:href="#xlink"/>
+    </g>
+    <!-- Unused, though it looks like a minified id -->
+    <circle r="4"/>
+</svg>
