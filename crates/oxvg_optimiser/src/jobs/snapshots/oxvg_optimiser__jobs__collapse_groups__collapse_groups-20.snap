@@ -1,0 +1,18 @@
+---
+source: crates/oxvg_optimiser/src/jobs/collapse_groups.rs
+expression: "test_config(r#\"{ \"collapseGroups\": true }\"#,\nSome(r##\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <style>.a{fill:red}#b{fill:red}</style>\n    <!-- Should preserve group that a rule selects -->\n    <g class=\"a\">\n        <path fill=\"blue\" d=\"...\"/>\n    </g>\n    <g id=\"b\">\n        <path fill=\"blue\" d=\"...\"/>\n    </g>\n    <!-- Should still collapse the others -->\n    <g class=\"c\">\n        <path fill=\"blue\" d=\"...\"/>\n    </g>\n</svg>\"##))?"
+---
+<svg xmlns="http://www.w3.org/2000/svg">
+    <style>
+        .a{fill:red}#b{fill:red}
+    </style>
+    <!-- Should preserve group that a rule selects -->
+    <g class="a">
+        <path fill="#00f" d=""/>
+    </g>
+    <g id="b">
+        <path fill="#00f" d=""/>
+    </g>
+    <!-- Should still collapse the others -->
+    <path fill="#00f" d="" class="c"/>
+</svg>

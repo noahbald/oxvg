@@ -1,0 +1,34 @@
+---
+source: crates/oxvg_optimiser/src/jobs/collapse_groups.rs
+expression: "test_config(r#\"{ \"collapseGroups\": true }\"#,\nSome(r#\"<svg xmlns=\"http://www.w3.org/2000/svg\">\n    <!-- Should preserve group when the child's style would replace what applies on top of its own -->\n    <g opacity=\".5\">\n        <path style=\"opacity:.5\" d=\"...\"/>\n    </g>\n    <g transform=\"translate(5)\">\n        <path style=\"transform:rotate(45deg)\" d=\"...\"/>\n    </g>\n    <g display=\"none\">\n        <path style=\"display:inline\" d=\"...\"/>\n    </g>\n    <g style=\"opacity:.5\">\n        <path style=\"opacity:.5\" d=\"...\"/>\n    </g>\n    <!-- Should preserve group when its style, which stays, overrides its attributes -->\n    <g fill=\"red\" style=\"fill:blue\">\n        <path style=\"stroke:red\" d=\"...\"/>\n    </g>\n    <!-- Should preserve group when the child's transform would move the clip or mask in its style -->\n    <g style=\"clip-path:url(#a)\">\n        <path transform=\"translate(5)\" d=\"...\"/>\n    </g>\n    <g style=\"mask:url(#a)\">\n        <path transform=\"translate(5)\" d=\"...\"/>\n    </g>\n    <!-- Should still collapse where nothing is replaced -->\n    <g style=\"display:inline\">\n        <path style=\"display:inline\" d=\"...\"/>\n    </g>\n    <g opacity=\".5\" fill=\"red\">\n        <path style=\"stroke:red\" d=\"...\"/>\n    </g>\n    <g style=\"clip-path:url(#a)\">\n        <path d=\"...\"/>\n    </g>\n</svg>\"#))?"
+---
+<svg xmlns="http://www.w3.org/2000/svg">
+    <!-- Should preserve group when the child's style would replace what applies on top of its own -->
+    <g opacity=".5">
+        <path style="opacity:.5" d=""/>
+    </g>
+    <g transform="translate(5)">
+        <path style="transform:rotate(45deg)" d=""/>
+    </g>
+    <g display="none">
+        <path style="display:inline" d=""/>
+    </g>
+    <g style="opacity:.5">
+        <path style="opacity:.5" d=""/>
+    </g>
+    <!-- Should preserve group when its style, which stays, overrides its attributes -->
+    <g fill="red" style="fill:#00f">
+        <path style="stroke:red" d=""/>
+    </g>
+    <!-- Should preserve group when the child's transform would move the clip or mask in its style -->
+    <g style="clip-path:url(#a)">
+        <path transform="translate(5)" d=""/>
+    </g>
+    <g style="mask:url(#a)">
+        <path transform="translate(5)" d=""/>
+    </g>
+    <!-- Should still collapse where nothing is replaced -->
+    <path style="display:inline" d=""/>
+    <path style="stroke:red" d="" opacity=".5" fill="red"/>
+    <path d="" style="clip-path:url(#a)"/>
+</svg>
