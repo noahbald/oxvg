@@ -39,6 +39,7 @@ selectors = [
 ]
 # Include source-spans for nodes and attributes
 range = ["dep:bytecount"]
+wasm = ["dep:serde", "dep:tsify", "dep:wasm-bindgen"]
 # Includes a parser that uses web_sys
 web_sys = ["parse", "dep:web-sys"]
 # Includes a visitor trait for building visitors
@@ -64,6 +65,7 @@ napi-derive = { workspace = true, optional = true }
 paste = { workspace = true }
 precomputed-hash = { workspace = true, optional = true }
 roxmltree = { workspace = true, optional = true }
+serde = { workspace = true, optional = true, features = ["derive"] }
 # ensure track_alloc_size for wasm compat
 servo_arc = { version = "0.4", features = [
   "track_alloc_size",
@@ -72,7 +74,9 @@ selectors = { workspace = true, optional = true }
 smallvec = { workspace = true }
 string_cache = { workspace = true, optional = true }
 tendril = { workspace = true, optional = true }
+tsify = { workspace = true, optional = true }
 typed-arena = { workspace = true }
+wasm-bindgen = { workspace = true, optional = true }
 web-sys = { workspace = true, features = [
   "Document",
   "DomParser",

@@ -81,6 +81,9 @@ use oxvg_collections::attribute::xml::XmlSpace;
 use oxvg_collections::element::ElementId;
 use oxvg_serialize::{Printer, PrinterOptions, ToValue as _};
 
+#[cfg(feature = "wasm")]
+use wasm_bindgen::prelude::*;
+
 use crate::{error::XmlWriterError, is_element};
 
 /// A result from serializing a document.
@@ -89,7 +92,11 @@ pub type Result = result::Result<(), XmlWriterError>;
 /// Post-processing of whitespace characters inside elements.
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
-#[cfg_attr(feature = "napi", napi)]
+#[cfg_attr(feature = "napi", napi(string_enum))]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "wasm", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "wasm", serde(rename_all = "camelCase"))]
 pub enum Space {
     /// Never modify whitespace characters from the original
     Never,
@@ -111,6 +118,10 @@ pub enum Space {
 /// An XML node indention.
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[cfg_attr(feature = "napi", napi)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "wasm", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "wasm", serde(rename_all = "camelCase"))]
 pub enum Indent {
     /// Disable indention and new lines.
     None,
@@ -167,6 +178,10 @@ impl clap::builder::TypedValueParser for IndentParser {
 /// An XML writing options.
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(feature = "napi", napi(object))]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "wasm", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "wasm", serde(rename_all = "camelCase"))]
 pub struct Options {
     /// Use single quote marks instead of double quote.
     ///

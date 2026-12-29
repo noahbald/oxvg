@@ -701,8 +701,6 @@ if (!nativeBinding) {
 
 module.exports = nativeBinding
 module.exports.Space = nativeBinding.Space
-module.exports.AttributeGroup = nativeBinding.AttributeGroup
-module.exports.ElementCategory = nativeBinding.ElementCategory
 module.exports.Actor = nativeBinding.Actor
 module.exports.convertSvgoConfig = nativeBinding.convertSvgoConfig
 module.exports.defaultOptions = nativeBinding.defaultOptions

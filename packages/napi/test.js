@@ -6,7 +6,6 @@ const {
   convertSvgoConfig,
   extend,
   Actor,
-  Space,
   defaultOptions,
 } = require("./index.js");
 
@@ -188,7 +187,7 @@ describe("optimise", async () => {
       attributesIndent: { type: "Spaces", spaces: 2 },
       useSingleQuote: true,
       enableSelfClosing: false,
-      trimWhitespace: Space.Never,
+      trimWhitespace: "Never",
       minify: false,
     });
 

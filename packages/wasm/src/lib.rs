@@ -53,10 +53,15 @@ use oxvg_ast::parse::web_sys::{Document, parse, parse_tree_with_allocator};
 ///     extend("default", { convertPathData: { removeUseless: false } }),
 /// );
 /// ```
-pub fn optimise(svg: &str, config: Option<Jobs>) -> Result<String, String> {
+pub fn optimise(
+    svg: &str,
+    config: Option<Jobs>,
+    options: Option<Options>,
+) -> Result<String, String> {
     console_error_panic_hook::set_once();
 
     let config = config.unwrap_or_default();
+    let options = options.unwrap_or_default();
     #[cfg(feature = "roxmltree")]
     return parse_with_options(
         svg,
@@ -68,7 +73,8 @@ pub fn optimise(svg: &str, config: Option<Jobs>) -> Result<String, String> {
             config
                 .run(dom, &Info::new(allocator))
                 .map_err(|e| e.to_string())?;
-            dom.serialize().map_err(|e| e.to_string())
+            dom.serialize_with_options(options)
+                .map_err(|e| e.to_string())
         },
     )
     .map_err(|e| e.to_string())?;
@@ -77,7 +83,8 @@ pub fn optimise(svg: &str, config: Option<Jobs>) -> Result<String, String> {
         config
             .run(dom, &Info::new(allocator))
             .map_err(|e| e.to_string())?;
-        dom.serialize().map_err(|e| e.to_string())
+        dom.serialize_with_options(options)
+            .map_err(|e| e.to_string())
     })
     .map_err(|e| e.to_string())?;
 }
@@ -85,8 +92,12 @@ pub fn optimise(svg: &str, config: Option<Jobs>) -> Result<String, String> {
 #[wasm_bindgen]
 #[allow(clippy::missing_errors_doc)]
 /// @see {optimise}
-pub fn optimize(svg: &str, config: Option<Jobs>) -> Result<String, String> {
-    optimise(svg, config)
+pub fn optimize(
+    svg: &str,
+    config: Option<Jobs>,
+    options: Option<Options>,
+) -> Result<String, String> {
+    optimise(svg, config, options)
 }
 
 #[wasm_bindgen(js_name = convertSvgoConfig)]
@@ -116,6 +127,12 @@ pub fn convert_svgo_config(config: Option<Vec<JsValue>>) -> Result<Jobs, String>
     } else {
         Jobs::from_svgo_plugin_config(None).map_err(|err| err.to_string())
     }
+}
+
+#[wasm_bindgen(js_name = defaultOptions)]
+/// Returns {@see Options} with default values.
+pub fn default_options() -> Options {
+    Options::default()
 }
 
 #[wasm_bindgen]
@@ -794,15 +811,10 @@ impl Actor {
     /// # Errors
     ///
     /// If serializaton fails.
-    pub fn document(&self, minify: Option<bool>) -> Result<String, String> {
-        let options = if minify.unwrap_or(false) {
-            Options::default()
-        } else {
-            Options::original()
-        };
+    pub fn document(&self, options: Option<Options>) -> Result<String, String> {
         self.actor
             .root
-            .serialize_with_options(options)
+            .serialize_with_options(options.unwrap_or_default())
             .map_err(|err| err.to_string())
     }
 }

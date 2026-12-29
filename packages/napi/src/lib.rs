@@ -14,12 +14,6 @@ use oxvg_optimiser::{Extends, Jobs};
 #[macro_use]
 extern crate napi_derive;
 
-#[napi]
-/// Returns {@see Options} with default values.
-pub fn default_options() -> Options {
-  Options::default()
-}
-
 fn validate_jobs_object(env: &Env, config: Option<Object>) -> napi::Result<Option<Jobs>> {
   if let Some(config) = config.as_ref()
     && let Some(invalid_key) = Object::keys(config)?
@@ -95,7 +89,7 @@ pub fn optimise(
   options: Option<Options>,
 ) -> napi::Result<String> {
   let config = validate_jobs_object(env, config)?.unwrap_or_default();
-  let options = options.map_or_default(Into::into);
+  let options = options.unwrap_or_default();
   parse(&svg, |dom, allocator| {
     config
       .run(dom, &Info::new(allocator))
@@ -171,6 +165,12 @@ pub fn convert_svgo_config(
   config: Option<Vec<Unknown>>,
 ) -> Result<Jobs, Error<Status>> {
   Jobs::napi_from_svgo_plugin_config(config)
+}
+
+#[napi]
+/// Returns {@see Options} with default values.
+pub fn default_options() -> Options {
+  Options::default()
 }
 
 #[allow(clippy::needless_pass_by_value)]
@@ -710,7 +710,7 @@ impl Actor {
     self
       .actor
       .root
-      .serialize_with_options(options.map_or_default(Into::into))
+      .serialize_with_options(options.unwrap_or_default())
       .map_err(generic_error)
   }
 }
