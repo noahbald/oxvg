@@ -33,7 +33,7 @@ web_sys = ["oxvg_ast/web_sys"]
 
 [dependencies]
 oxvg_actions = { workspace = true, features = ["wasm"] }
-oxvg_ast = { workspace = true, features = ["serialize"] }
+oxvg_ast = { workspace = true, features = ["serialize", "wasm"] }
 oxvg_collections = { workspace = true }
 oxvg_optimiser = { workspace = true, features = ["wasm", "web_sys"] }
 

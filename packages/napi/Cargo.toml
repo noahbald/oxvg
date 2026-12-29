@@ -18,7 +18,7 @@ crate-type = ["cdylib"]
 [dependencies]
 oxvg_optimiser = { workspace = true, features = ["napi"] }
 oxvg_actions = { workspace = true, features = ["napi"] }
-oxvg_ast = { workspace = true, features = ["roxmltree", "serialize"] }
+oxvg_ast = { workspace = true, features = ["roxmltree", "serialize", "napi"] }
 oxvg_collections = { workspace = true }
 
 # Default enable napi4 feature, see https://nodejs.org/api/n-api.html#node-api-version-matrix

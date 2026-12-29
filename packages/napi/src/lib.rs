@@ -34,7 +34,7 @@ fn validate_jobs_object(env: &Env, config: Option<Object>) -> napi::Result<Optio
 
 #[napi]
 #[allow(clippy::needless_pass_by_value)]
-/// Optimise an SVG document using the provided config
+/// Optimise an SVG document using the provided config and serialization options
 ///
 /// # Errors
 /// - If the document fails to parse
@@ -67,22 +67,34 @@ fn validate_jobs_object(env: &Env, config: Option<Object>) -> napi::Result<Optio
 ///
 /// const result = optimise(
 ///     `<svg />`,
-///     extend(Extends.Default, { convertPathData: { removeUseless: false } }),
+///     extend("Default", { convertPathData: { removeUseless: false } }),
+/// );
+/// ```
+///
+/// Or, pretty-print the output
+///
+/// ```js
+/// import { optimise, defaultOptions } from "@oxvg/napi";
+///
+/// const result = optimise(
+///   `<svg><rect/></svg>`,
+///   null,
+///   { ...defaultOptions(), indent: { type: "Space", space: 4 } },
 /// );
 /// ```
 pub fn optimise(
   env: &Env,
   svg: String,
   #[napi(ts_arg_type = "Jobs | undefined | null")] config: Option<Object>,
+  options: Option<Options>,
 ) -> napi::Result<String> {
   let config = validate_jobs_object(env, config)?.unwrap_or_default();
+  let options = options.unwrap_or_default();
   parse(&svg, |dom, allocator| {
     config
       .run(dom, &Info::new(allocator))
       .map_err(generic_error)?;
-    dom
-      .serialize_with_options(Options::default())
-      .map_err(generic_error)
+    dom.serialize_with_options(options).map_err(generic_error)
   })
   .map_err(|e| Error::new(Status::InvalidArg, e.to_string()))?
 }
@@ -95,8 +107,9 @@ pub fn optimize(
   env: &Env,
   svg: String,
   #[napi(ts_arg_type = "Jobs | undefined | null")] config: Option<Object>,
+  options: Option<Options>,
 ) -> napi::Result<String> {
-  optimise(env, svg, config)
+  optimise(env, svg, config, options)
 }
 
 #[napi]
@@ -152,6 +165,12 @@ pub fn convert_svgo_config(
   config: Option<Vec<Unknown>>,
 ) -> Result<Jobs, Error<Status>> {
   Jobs::napi_from_svgo_plugin_config(config)
+}
+
+#[napi]
+/// Returns {@see Options} with default values.
+pub fn default_options() -> Options {
+  Options::default()
 }
 
 #[allow(clippy::needless_pass_by_value)]
@@ -687,8 +706,12 @@ impl Actor {
   ///
   /// If serialization fails
   #[napi]
-  pub fn document(&self) -> napi::Result<String> {
-    self.actor.root.serialize().map_err(generic_error)
+  pub fn document(&self, options: Option<Options>) -> napi::Result<String> {
+    self
+      .actor
+      .root
+      .serialize_with_options(options.unwrap_or_default())
+      .map_err(generic_error)
   }
 }
 

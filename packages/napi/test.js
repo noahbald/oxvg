@@ -1,7 +1,13 @@
 const { test, describe } = require("node:test");
 const assert = require("node:assert");
 
-const { optimise, convertSvgoConfig, extend, Actor } = require("./index.js");
+const {
+  optimise,
+  convertSvgoConfig,
+  extend,
+  Actor,
+  defaultOptions,
+} = require("./index.js");
 
 // Force stable keys for snapshot objects
 const snapshotSerialize = (data) =>
@@ -50,7 +56,11 @@ test("extend inherits, disables, and configures preset jobs", () => {
 
 test("extend only disables own enumerable job names", () => {
   const preset = extend("Default");
-  const config = Object.create({ removeComments: undefined, removeMetadata: null, collapseGroups: false });
+  const config = Object.create({
+    removeComments: undefined,
+    removeMetadata: null,
+    collapseGroups: false,
+  });
   Object.defineProperty(config, "cleanupIds", { value: undefined });
   Object.defineProperty(config, "removeTitle", { value: false });
   config.remove_comments = undefined;
@@ -73,7 +83,9 @@ test("extend reads getters on the original config", () => {
   const config = new Config();
   Object.defineProperty(config, "unknownJob", {
     enumerable: true,
-    get() { throw new Error("unexpected property read"); },
+    get() {
+      throw new Error("unexpected property read");
+    },
   });
   assert.equal(extend("Default", config).collapseGroups, false);
 });
@@ -84,8 +96,14 @@ test("extend handles overrides for each preset", () => {
     assert.deepEqual(extend(preset, undefined), defaults);
     const expected = { ...defaults, collapseGroups: false };
     delete expected.removeComments;
-    assert.deepEqual(extend(preset, { removeComments: undefined, collapseGroups: false }), expected);
-    assert.deepEqual(extend(preset, { removeComments: null, collapseGroups: false }), expected);
+    assert.deepEqual(
+      extend(preset, { removeComments: undefined, collapseGroups: false }),
+      expected,
+    );
+    assert.deepEqual(
+      extend(preset, { removeComments: null, collapseGroups: false }),
+      expected,
+    );
   }
 });
 
@@ -125,6 +143,73 @@ describe("optimise", async () => {
     assert.equal(
       result,
       `<svg xmlns="http://www.w3.org/2000/svg"><!-- Should convert to currentColor --><g color="currentColor"/><g color="currentColor"/><g color="none"/><path fill="currentColor"/><path fill="currentColor"/><path fill="currentColor"/><path fill="none"/></svg>`,
+    );
+  });
+
+  test("optimise with pretty indent spaces", () => {
+    const result = optimise(
+      `<svg xmlns="http://www.w3.org/2000/svg"><g><rect width="10" height="10"/></g></svg>`,
+      extend("None"),
+      { ...defaultOptions(), indent: { type: "Spaces", spaces: 4 } },
+    );
+
+    assert.equal(
+      result,
+      `<svg xmlns="http://www.w3.org/2000/svg">\n    <g>\n        <rect width="10" height="10"/>\n    </g>\n</svg>\n`,
+    );
+  });
+
+  test("optimise with pretty indent tabs and none", () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg"><g><rect width="10" height="10"/></g></svg>`;
+    const tabsResult = optimise(svg, null, {
+      ...defaultOptions(),
+      indent: { type: "Tabs" },
+    });
+    assert.equal(
+      tabsResult,
+      `<svg xmlns="http://www.w3.org/2000/svg">\n\t<path d="M0 0h10v10H0Z"/>\n</svg>\n`,
+    );
+
+    const noneResult = optimise(tabsResult, null, {
+      ...defaultOptions(),
+      indent: { type: "None" },
+    });
+    assert.equal(
+      noneResult,
+      `<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h10v10H0Z"/></svg>`,
+    );
+  });
+
+  test("optimise with serialize options", () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg"><g><rect style="color: rgb(255, 0, 0)" width="10" height="10"/><text>  hello  </text></g></svg>`;
+    const result = optimise(svg, extend("None"), {
+      indent: { type: "Spaces", spaces: 2 },
+      attributesIndent: { type: "Spaces", spaces: 2 },
+      useSingleQuote: true,
+      enableSelfClosing: false,
+      trimWhitespace: "Never",
+      minify: false,
+    });
+
+    assert.equal(
+      result,
+      `<svg\n  xmlns='http://www.w3.org/2000/svg'>\n  <g>\n    <rect\n      style='color: red'\n      width='10'\n      height='10'>\n    </rect>\n    <text>  hello  </text>\n  </g>\n</svg>\n`,
+    );
+
+    const minified = optimise(svg, extend("None"), {
+      ...defaultOptions(),
+      minify: true,
+    });
+    assert.equal(
+      minified,
+      `<svg xmlns="http://www.w3.org/2000/svg"><g><rect style="color:red" width="10" height="10"/><text>hello</text></g></svg>`,
+    );
+
+    assert.throws(() =>
+      optimise(`<svg/>`, null, {
+        // @ts-expect-error
+        indent: -1,
+      }),
     );
   });
 
@@ -281,5 +366,18 @@ describe("actor", async () => {
     assert.snapshot(actor.deriveState(), snapshotOptions);
 
     assert.snapshot(actor.document());
+  });
+
+  await test("document with options", () => {
+    const actor = new Actor(
+      `<svg xmlns="http://www.w3.org/2000/svg"><g><rect width="10" height="10"/></g></svg>`,
+    );
+    assert.equal(
+      actor.document({
+        ...defaultOptions(),
+        indent: { type: "Spaces", spaces: 2 },
+      }),
+      `<svg xmlns="http://www.w3.org/2000/svg">\n  <g>\n    <rect width="10" height="10"/>\n  </g>\n</svg>\n`,
+    );
   });
 });

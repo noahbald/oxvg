@@ -67,7 +67,6 @@ fn main() -> Result {
 ```
 */
 
-#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![warn(missing_copy_implementations)]
 
@@ -82,6 +81,9 @@ use oxvg_collections::attribute::xml::XmlSpace;
 use oxvg_collections::element::ElementId;
 use oxvg_serialize::{Printer, PrinterOptions, ToValue as _};
 
+#[cfg(feature = "wasm")]
+use wasm_bindgen::prelude::*;
+
 use crate::{error::XmlWriterError, is_element};
 
 /// A result from serializing a document.
@@ -90,6 +92,11 @@ pub type Result = result::Result<(), XmlWriterError>;
 /// Post-processing of whitespace characters inside elements.
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "napi", napi(string_enum))]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "wasm", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "wasm", serde(rename_all = "camelCase"))]
 pub enum Space {
     /// Never modify whitespace characters from the original
     Never,
@@ -110,11 +117,19 @@ pub enum Space {
 
 /// An XML node indention.
 #[derive(Clone, Copy, PartialEq, Debug)]
+#[cfg_attr(feature = "napi", napi)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "wasm", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "wasm", serde(rename_all = "camelCase"))]
 pub enum Indent {
     /// Disable indention and new lines.
     None,
     /// Indent with spaces. Preferred range is 0..4.
-    Spaces(u8),
+    Spaces {
+        /// The number of spaces.
+        spaces: u8,
+    },
     /// Indent with tabs.
     Tabs,
 }
@@ -142,7 +157,7 @@ impl clap::builder::TypedValueParser for IndentParser {
     ) -> result::Result<Self::Value, clap::Error> {
         let spaces = clap::value_parser!(u8);
         if let Ok(spaces) = spaces.parse_ref(cmd, arg, value) {
-            return Ok(Indent::Spaces(spaces));
+            return Ok(Indent::Spaces { spaces });
         }
         let error_raw = "Valid pretty index values are `none`, `tabs`, or a number";
         match value.to_str() {
@@ -162,6 +177,11 @@ impl clap::builder::TypedValueParser for IndentParser {
 
 /// An XML writing options.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "napi", napi(object))]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "wasm", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "wasm", serde(rename_all = "camelCase"))]
 pub struct Options {
     /// Use single quote marks instead of double quote.
     ///
@@ -318,7 +338,7 @@ impl Options {
     /// add readable whitespace in attribute values.
     pub fn pretty() -> Self {
         Options {
-            indent: Indent::Spaces(4),
+            indent: Indent::Spaces { spaces: 4 },
             minify: false,
             ..Options::default()
         }
@@ -1105,8 +1125,8 @@ impl<'input, W: Write> XmlWriter<'input, W> {
         for _ in 0..depth {
             match indent {
                 Indent::None => {}
-                Indent::Spaces(n) => {
-                    for _ in 0..n {
+                Indent::Spaces { spaces } => {
+                    for _ in 0..spaces {
                         self.fmt_writer.writer.write_all(b" ")?;
                     }
                 }
