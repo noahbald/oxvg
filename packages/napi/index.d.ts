@@ -1132,10 +1132,12 @@ export declare class Actor {
 export declare function convertSvgoConfig(config?: Array<'preset-default' | {[K in keyof Jobs]: K | { name: K, params?: Jobs[K] }}[keyof Jobs]> | undefined | null): Jobs
 
 /**
- * Returns the given config with omitted options replaced with the config provided by `extends`.
- * I.e. acts like `{ ...extends, ...config }`
+ * Extends a preset. Omitted jobs keep their preset values. An own enumerable job set to `null` or `undefined` is disabled.
+ *
+ * # Errors
+ * Returns an error if the configuration cannot be read as job options.
  */
-export declare function extend(extend: Extends, config?: Jobs | undefined | null): Jobs
+export declare function extend(extend: Extends, config?: { [K in keyof Jobs]?: Jobs[K] | null | undefined } | undefined | null): Jobs
 
 /**
  * Optimise an SVG document using the provided config
@@ -1176,6 +1178,9 @@ export declare function extend(extend: Extends, config?: Jobs | undefined | null
  * ```
  */
 export declare function optimise(svg: string, config?: Jobs | undefined | null): string
+
+/** @see {optimise} */
+export declare function optimize(svg: string, config?: Jobs | undefined | null): string
 /**
  * Adds attributes to SVG elements in the document. This is not an optimisation
  * and will increase the size of SVG documents.
@@ -2165,6 +2170,12 @@ export interface RemoveElementsByAttr {
 
 /**
  * Removes empty attributes from elements when safe to do so.
+ *
+ * # Differences to SVGO
+ *
+ * SVGO removes unknown empty attributes, such as `rdf:about` on `cc:Work`,
+ * and some whose empty value means something, such as `xml:lang`. We keep
+ * both.
  *
  * # Correctness
  *

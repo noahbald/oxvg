@@ -42,6 +42,7 @@ getrandom = { workspace = true, features = ["wasm_js"] }
 getrandom_v0_3 = { package = "getrandom", version = "^0.3", features = [
   "wasm_js",
 ] }
+js-sys = { workspace = true }
 roxmltree = { workspace = true }
 serde_json = { workspace = true }
 serde-wasm-bindgen = { workspace = true }
