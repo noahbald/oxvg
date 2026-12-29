@@ -2,7 +2,7 @@ use std::{collections::HashSet, convert::Infallible, mem};
 
 use lightningcss::{
     properties::{Property, PropertyId},
-    selector::{Combinator, Component, Selector},
+    selector::{Component, Selector},
     vendor_prefix::VendorPrefix,
     visit_types,
     visitor::{Visit, VisitTypes},
@@ -48,7 +48,10 @@ use crate::error::JobsError;
 ///
 /// # Correctness
 ///
-/// This job should never visually change the document.
+/// This job should never visually change the document, unless a stylesheet selects groups without
+/// naming their type, class or id (e.g. `*` or `:is(g)`), or elements by their position or
+/// attributes (e.g. `svg>path`, `:first-child` or `[fill]`). Such a rule may apply differently
+/// once a group is gone or its attributes are on its child.
 ///
 /// # Errors
 ///
@@ -71,21 +74,17 @@ impl<'input, 'arena> Visitor<'input, 'arena> for CollapseGroups {
             for css in &context.query_has_stylesheet_result {
                 let Ok(()) = css.borrow_mut().visit(&mut state);
             }
-            if state.depends_on_groups {
-                log::debug!("collapse_groups: skipping: a selector depends on groups");
-            } else {
-                state.start_with_context(document, context)?;
-            }
+            state.start_with_context(document, context)?;
         }
         Ok(PrepareOutcome::skip) // work done with `State`
     }
 }
 
-/// What the selectors of the stylesheets need of the groups.
+/// What the selectors of the stylesheets select groups by.
 #[derive(Default)]
 struct State {
-    /// Whether one selects groups by their type, or elements by their position or attributes.
-    depends_on_groups: bool,
+    /// Whether one selects them by their type.
+    is_type_selected: bool,
     /// The classes and ids they select by.
     names: HashSet<String>,
 }
@@ -104,22 +103,8 @@ impl<'input> lightningcss::visitor::Visitor<'input> for State {
                     self.names.insert(name.to_string());
                 }
                 Component::LocalName(name) => {
-                    self.depends_on_groups |= &*name.lower_name.0 == "g";
+                    self.is_type_selected |= &*name.lower_name.0 == "g";
                 }
-                Component::ExplicitUniversalType
-                | Component::Nth(_)
-                // These may do either, or select by what a group moves to its child
-                | Component::Is(_)
-                | Component::Where(_)
-                | Component::Any(..)
-                | Component::Negation(_)
-                | Component::Has(_)
-                | Component::AttributeInNoNamespaceExists { .. }
-                | Component::AttributeInNoNamespace { .. }
-                | Component::AttributeOther(_)
-                | Component::Combinator(
-                    Combinator::Child | Combinator::NextSibling | Combinator::LaterSibling,
-                ) => self.depends_on_groups = true,
                 _ => {}
             }
         }
@@ -128,9 +113,10 @@ impl<'input> lightningcss::visitor::Visitor<'input> for State {
 }
 
 impl State {
-    /// Whether a rule may select the element by its id or a class.
+    /// Whether a rule may select the group by its type, its id or a class.
     fn is_selected(&self, element: Element) -> bool {
-        get_attribute!(element, Id).is_some_and(|id| self.names.contains(&**id))
+        self.is_type_selected
+            || get_attribute!(element, Id).is_some_and(|id| self.names.contains(&**id))
             || get_attribute!(element, Class)
                 .is_some_and(|class| class.iter().any(|name| self.names.contains(&**name)))
     }
@@ -932,7 +918,7 @@ fn collapse_groups() -> anyhow::Result<()> {
         r#"{ "collapseGroups": true }"#,
         Some(
             r#"<svg xmlns="http://www.w3.org/2000/svg">
-    <!-- Should preserve all groups when a selector depends on them -->
+    <!-- Should preserve all groups when a selector names their type -->
     <style>g{fill:red}</style>
     <g>
         <path d="..."/>
@@ -944,8 +930,8 @@ fn collapse_groups() -> anyhow::Result<()> {
         r#"{ "collapseGroups": true }"#,
         Some(
             r#"<svg xmlns="http://www.w3.org/2000/svg">
-    <!-- Should preserve all groups when a selector may depend on their attributes -->
-    <style>path:not([fill]){fill:red}</style>
+    <!-- Should still collapse groups when a rule selects all elements -->
+    <style>*{stroke-linejoin:round}</style>
     <g fill="blue">
         <path d="..."/>
     </g>
